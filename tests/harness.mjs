@@ -377,6 +377,8 @@ export async function starte({
         return { status: 400, responseText: JSON.stringify({ error: { message: 'Session has expired', type: 'OAuthException', code: 190 } }) };
       }
       if (f === 'netz') return { netz: true };
+      // Ein Seiten-Token kennt seine Seite: /me liefert ihre ID (10.4).
+      if (/\/me\?/.test(url)) return { status: 200, responseText: JSON.stringify({ id: PAGE, name: 'Tzampas Food' }) };
       // Verlaeufe (10.3): Nachrichten einer Unterhaltung und der Partner-Ordner.
       if (metaVerlaeufe) {
         const alle = (metaVerlaeufe.normal || []).concat(Array.isArray(metaVerlaeufe.partner) ? metaVerlaeufe.partner : []);

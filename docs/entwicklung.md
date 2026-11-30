@@ -875,7 +875,7 @@ mit bekanntem Handle.
 Die Conversations-API nennt ihn direkt:
 
 ```
-GET https://graph.facebook.com/v21.0/<PAGE-ID>/conversations
+GET https://graph.facebook.com/v24.0/<PAGE-ID>/conversations
     ?platform=instagram&fields=participants,updated_time&limit=50
 Authorization: Bearer <PAGE-TOKEN>
 ```
@@ -1959,6 +1959,53 @@ Instagram hatte dort keine eigene gespeicherte Einstellung (localStorage und
 Cookies leer), folgte also dem Browser. Bei der Suche nach „warum sieht das
 hier anders aus" zuerst `matchMedia` abfragen, nicht das Betriebssystem.
 
+### KI-Antwort im Vorlagen-Menü (10.4)
+
+Freigegeben von Josia am 30.11.2026. Die Nachfass-Sitzung schreibt Entwürfe
+als **ClickUp-Kommentar** am Task, als „Josia's Claude“. Es gibt kein Custom
+Field (Free-Plan) und keinen Text in der Beschreibung (Markerzeilen, 7.4).
+
+**Format** (verbindlich, `kiZerlegen()`):
+
+```
+KI-Antwort · Stand 30.11.2026 · Postfach partner|normal
+Angenommen: …
+Ton: …
+⚠ Unsicher: …
+---
+<Text, genau so, wie er eingefügt werden soll>
+```
+
+- Die erste Zeile beginnt mit `KI-Antwort` (`KI_KOPF`). Ohne eine Zeile, die
+  nur aus `---` besteht, gilt der Kommentar nicht als Entwurf, denn sonst wäre
+  unklar, was eingefügt wird.
+- Über `---` steht die Begründung (Briefing 8.5). Sie wird angezeigt und nie
+  eingefügt. Unter `---` steht nur der Text, ohne Marker, Kennungen oder
+  Handles.
+
+**Anzeige:** `kiEintrag()` steht in `vlListe()` vor allen Vorlagen, unabhängig
+von Suche und Urheber-Filter, mit den Klassen `.igfu-ki` und `.igfu-ki-badge`.
+Gezeigt wird nur der neueste offene Entwurf je Task (`kiOffen()`). Der Task
+kommt über `sammlerTask()`, also funktioniert es in beiden Postfächern. Die
+Kommentare kommen aus `koKommentareLaden()`. `koHolen()` zweigt die Entwürfe
+in `kiCache` ab und filtert sie aus der Notiz-Leiste. Ist die Leiste nicht
+geladen, lädt `kiLaden()` nach (höchstens einmal pro Minute je Task).
+
+**Einfügen ändert nichts am Entwurf** (Josia: „Vom Einfügen alleine darf er auf
+keinen Fall gelöscht werden, erst wenn er abgeschickt wurde.“). Vermerkt wird
+nur lokal `ki:eingefuegt:v1`, und angezeigt wird „eingefügt …, noch nicht
+gesendet“.
+
+**Gesendet erkennen** (`kiGesendetPruefen()`, alle 3 s): Gelesen wird der
+sichtbare Verlauf (`igNachrichtenLesen()`). Kandidaten sind eigene
+Textnachrichten mit `zeit` **nach** dem Kommentar. Verglichen wird jede einzeln
+und ihre Folge zusammen, falls Josia geteilt hat. Das Maß ist der
+Dice-Koeffizient über die Wörter (`kiAehnlich()`). Klein- und Großschreibung,
+Satzzeichen und Emoji zählen nicht. Ab `KI_AEHNLICH` = 0,6 gilt der Entwurf als
+gesendet: `ki:erledigt:v1` = `gesendet`. Darunter bleibt er stehen. Nachrichten
+des Gegenübers und ältere eigene Nachrichten zählen nie. „Verwerfen“ setzt
+`verworfen`. Nach ClickUp wird in keinem der Fälle etwas geschrieben.
+
 ## 9c. Das Einstellungs-Formular (9.9)
 
 Der Knopf im Panelkopf heißt seit 9.9 **„Einstellungen"**, vorher „ClickUp".
@@ -2204,6 +2251,25 @@ unbeaufsichtigter Lauf“ aus der Übergabe stammt nicht von ihm. Deshalb jetzt
   Standzeile zeigt es an (`metaStatusText()`). `metaRequest()` behandelt jetzt
   auch **400 mit Fehlercode 190** als ungültigen oder abgelaufenen Token. So meldet
   Meta das tatsächlich, und bis 10.2 kam es nur als „Fehler 400“ an.
+
+**Nachgebessert in 10.4, nach dem ersten echten Einsatz am 30.11.2026:**
+- Die Seiten-ID fehlte, weil `metaSeite()` sie nur aus `asset_id` in einer
+  Adresse der Business Suite lernte und Josia auf instagram.com arbeitet. Jetzt
+  holt `verlaeufeUeberMeta()` sie bei Bedarf mit dem Seiten-Token über
+  `GET /me?fields=id,name` und speichert sie.
+- `meta:status:v1` wird auf **jedem** Weg gesetzt, auch bei „kein Token“ und
+  „keine Seite“. Vorher blieb die Standzeile dann auf „noch nicht geprüft“
+  stehen. Metas eigener Fehlertext steht in der Rückfrage und in der
+  Standzeile, der Token nie.
+- `META_VERSION` geht von v21.0 auf v24.0. Graph-Versionen gelten rund zwei
+  Jahre, v21.0 stammt vom Oktober 2024.
+- Die Rückfrage vor dem Tab-Lauf nennt die Auswahl („Frist heute oder früher,
+  kein Endstatus, keine Karteileiche, über alle Status“), die Zahl der fälligen
+  Tasks, die Zahl der Unterhaltungen, die übersprungenen ohne Kennung und die
+  ungefähre Dauer. Die Auswahl ist `nachfassKandidat()`. Sie entspricht dem
+  „überfällig ohne Endstatus“ aus Phase 1 der Nachfass-Sitzung, ohne
+  Karteileichen, und ist bewusst **nicht** auf die laufenden Beziehungen
+  beschränkt.
 
 **Stufe 2, Tab-Lauf** (`laufStarten()`, `laufTakt()`), für alles, was nicht
 über die API kam, und für alles, wenn kein oder ein kaputter Token da ist:

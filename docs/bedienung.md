@@ -1128,6 +1128,31 @@ still weiterwirkt, lässt sonst einen Text vermissen, den es sehr wohl gibt.
 Vorlagen, zu denen ClickUp keinen Urheber liefert, tragen kein Kürzel und
 sind nur unter „Alle" zu sehen.
 
+### KI-Antwort (seit 10.4)
+
+Hat die Nachfass-Sitzung zu dieser Person einen Entwurf geschrieben, steht er
+**ganz oben** im Vorlagen-Menü: grün hinterlegt, fett und mit dem Badge
+**„KI-Antwort“**, darunter ein Trennstrich und dann deine Vorlagen. Unter
+dem Titel steht klein, woraus der Entwurf schließt: Stand, „Angenommen“, „Ton“
+und, falls vorhanden, **„⚠ Unsicher“**. Lies das zuerst. Es dauert zehn
+Sekunden und fängt den Entwurf ab, der richtig klingt, aber falsch ist.
+
+| | |
+|---|---|
+| Auf den Entwurf klicken | nur der Nachrichtentext landet an der Schreibmarke, nicht die Begründung |
+| Danach | der Entwurf bleibt stehen, mit „eingefügt …, noch nicht gesendet“ |
+| Abschicken | du drückst Enter, wie immer |
+| „Verwerfen“ | blendet den Entwurf in diesem Browser aus, in ClickUp bleibt er |
+
+**Wann er verschwindet:** erst, wenn du ihn wirklich abgeschickt hast. Das
+Skript erkennt das am Verlauf, sobald dort eine eigene Nachricht steht, die
+**nach** dem Entwurf geschrieben wurde und ihm entspricht oder nahekommt. Kleine
+Änderungen von dir sind also kein Problem. Einfügen allein lässt ihn stehen.
+Im Zweifel bleibt er stehen. Dann einfach „Verwerfen“.
+
+Der Entwurf erscheint in beiden Postfächern und **nicht** in der Notiz-Leiste.
+Je Person steht immer nur der neueste offene Entwurf da.
+
 ### Wo die Vorlagen liegen
 
 In der ClickUp-Liste **„Standardnachrichten"** im Space Marketing. Ein Task je

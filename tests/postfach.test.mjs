@@ -5660,6 +5660,44 @@ gruppe('Verläufe holen: abgelaufener Token fällt auf den Tab-Lauf zurück und 
   pruefe('Status: Token funktioniert nicht', status.ok === false && /abgelaufen/.test(status.grund), JSON.stringify(status));
   const zeile = standzeile(doc);
   pruefe('Standzeile sagt es verständlich', /Meta-Token funktioniert nicht/.test(zeile), zeile.slice(0, 300));
+  pruefe('Mit Metas eigenem Fehlertext', /Session has expired/.test(zeile) && /Session has expired/.test(frage), zeile.slice(0, 300));
+  pruefe('Kein Token im Text', !/EAAG_geheim/.test(zeile + frage), '');
+}
+
+// 10.4: Auf instagram.com gibt es keine asset_id in der Adresse. Bis 10.3
+// fehlte die Seiten-ID dann, und der API-Weg brach ab.
+gruppe('Verläufe holen: ohne gespeicherte Seiten-ID holt das Skript sie über /me');
+{
+  const { doc, w, store, aufrufe } = await starte({
+    speicher: { ...MIT_CLICKUP, 'meta:token:v1': 'EAAG_geheim_meta' },
+    ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    metaVerlaeufe: { normal: [{ id: 'k_4', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  pruefe('/me wurde gefragt', aufrufe.some((a) => /^META\/me\?/.test(a.pfad)), JSON.stringify(aufrufe.filter((a) => /^META/.test(a.pfad)).map((a) => a.pfad)));
+  pruefe('Seiten-ID gespeichert', store.get('meta:page:v1') === PAGE, JSON.stringify(store.get('meta:page:v1')));
+  pruefe('Und der Verlauf kam über die API', !!korbVon(store)['api:normal:k_4'], JSON.stringify(Object.keys(korbVon(store))));
+}
+
+gruppe('Verläufe holen: die Frage vor dem Start nennt Auswahl und Anzahl');
+{
+  const { doc, w } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [SAMMEL_ZEILE],
+    tasks: [
+      sammelTask(),
+      sammelTask({ id: 's2', name: 'zzz.zwei — Zwei', beschreibung: 'x\nigfu-handle: zzz.zwei' }),
+    ],
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 600);
+  const frage = (w.__fragen || [])[0] || '';
+  pruefe('Nennt die Auswahl', /Frist heute oder früher, kein Endstatus, keine Karteileiche/.test(frage), frage);
+  pruefe('Nennt die Zahl der fälligen Tasks', /Fällig sind 2 Task/.test(frage), frage);
+  pruefe('Nennt die Zahl der Unterhaltungen', /Es werden 1 Unterhaltung\(en\) von 2 Task/.test(frage), frage);
+  pruefe('Nennt die übersprungenen', /1 Task\(s\) ohne Instagram-Kennung/.test(frage), frage);
+  pruefe('Nennt die Dauer', /etwa \d+ Minuten/.test(frage), frage);
 }
 
 gruppe('Tab-Lauf: liest mit und geht zur nächsten Unterhaltung');
@@ -5708,6 +5746,112 @@ gruppe('Tab-Lauf: steht die Seite woanders, hält er an statt zurückzuspringen'
   });
   await warte(w, 1500);
   pruefe('Lauf angehalten', laufVon(store) && laufVon(store).aktiv === false, JSON.stringify(laufVon(store)));
+}
+
+// ======================= KI-Antwort unter Vorlagen (10.4) ==============
+const KI_ZEIT = T0;   // Zeitpunkt des Entwurfs-Kommentars
+const KI_TEXT = 'Hey, wie gefällt dir das Paket? Magst du mir kurz sagen, wann der Content kommt?';
+const kiKommentar = 'KI-Antwort · Stand 30.11.2026 · Postfach partner\n'
+  + 'Angenommen: Ware ist da, Content offen.\nTon: kurz, du.\n⚠ Unsicher: nichts\n---\n' + KI_TEXT;
+const kiStart = (extra = {}) => starte({
+  speicher: MIT_CLICKUP,
+  ig: [SAMMEL_ZEILE],
+  igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+  tasks: [sammelTask()],
+  vorlagen: [{ id: 'v1', titel: 'Ad-Codes', text: 'So geht das.' }],
+  kommentare: { s1: [
+    { text: kiKommentar, wer: 'Josias Claude', wann: KI_ZEIT },
+    { text: 'Normale Notiz.', wer: 'Josia', wann: KI_ZEIT - 1000 },
+  ] },
+  ...extra,
+});
+const vlAuf = async (w, doc) => {
+  if (doc.querySelector('.igfu-vl-panel')) klick(w, doc.querySelector('.igfu-vl-knopf'));
+  await warte(w, 100);
+  klick(w, doc.querySelector('.igfu-vl-knopf'));
+  await warte(w, 1200);
+  return doc.querySelector('.igfu-vl-panel');
+};
+const erledigt = (store) => store.get('ki:erledigt:v1') || {};
+
+gruppe('KI-Antwort: steht ganz oben unter Vorlagen, grün und mit Badge');
+{
+  const { doc, w } = await kiStart();
+  await warte(w, 3500);
+  const panel = await vlAuf(w, doc);
+  const eintraege = panel ? [...panel.querySelectorAll('.igfu-vl-eintrag')] : [];
+  pruefe('Erster Eintrag ist die KI-Antwort', eintraege[0] && eintraege[0].classList.contains('igfu-ki'),
+    panel && panel.textContent.slice(0, 200));
+  pruefe('Mit Badge „KI-Antwort"', eintraege[0] && (eintraege[0].querySelector('.igfu-ki-badge') || {}).textContent === 'KI-Antwort', '');
+  pruefe('Danach die normale Vorlage', eintraege[1] && /Ad-Codes/.test(eintraege[1].textContent), '');
+  pruefe('Begründung sichtbar', eintraege[0] && /Unsicher/.test(eintraege[0].textContent), '');
+  pruefe('Nicht in der Notiz-Leiste',
+    ![...doc.querySelectorAll('.igfu-ko-text')].some((e) => /KI-Antwort|Paket/.test(e.textContent))
+    && [...doc.querySelectorAll('.igfu-ko-text')].some((e) => /Normale Notiz/.test(e.textContent)),
+    JSON.stringify([...doc.querySelectorAll('.igfu-ko-text')].map((e) => e.textContent)));
+  // Einfügen: nur der Text unter „---", nichts gesendet, Entwurf bleibt.
+  const mitte = eintraege[0] && eintraege[0].querySelector('.igfu-vl-text');
+  if (mitte) { klick(w, mitte); await warte(w, 300); }
+  const drin = doc.querySelector('div[role="textbox"]').textContent;
+  pruefe('Genau der Entwurfstext steht im Feld', drin === KI_TEXT, JSON.stringify(drin));
+  const panel2 = await vlAuf(w, doc);
+  const ki2 = panel2 && panel2.querySelector('.igfu-ki');
+  pruefe('Nach dem Einfügen steht er weiter da', !!ki2, panel2 && panel2.textContent.slice(0, 120));
+  pruefe('Mit Vermerk „eingefügt"', ki2 && /eingefügt/.test(ki2.textContent), ki2 && ki2.textContent);
+}
+
+gruppe('KI-Antwort: verschwindet, wenn eine eigene, ähnliche Nachricht danach im Verlauf steht');
+{
+  const { doc, w, store } = await kiStart({
+    igVerlauf: [
+      { id: 'g1', zeit: KI_ZEIT - 500000, fbid: '900000000000111', von: 'zzz.sammel', text: 'Paket ist da!' },
+      // Leicht angepasst gesendet:
+      { id: 'g2', zeit: KI_ZEIT + 600000, fbid: '900000000000222', von: 'tzampasfood',
+        text: 'Hey, wie gefällt dir das Paket? Sag mir kurz, wann der Content kommt 🙂' },
+    ],
+  });
+  await warte(w, 5000);
+  const e = Object.values(erledigt(store));
+  pruefe('Als gesendet vermerkt', e.length === 1 && e[0].art === 'gesendet', JSON.stringify(erledigt(store)));
+  const panel = await vlAuf(w, doc);
+  pruefe('Nicht mehr unter Vorlagen', panel && !panel.querySelector('.igfu-ki'), panel && panel.textContent.slice(0, 120));
+}
+
+gruppe('KI-Antwort: bleibt bei fremdem, unähnlichem oder älterem Text stehen');
+{
+  const { w, store } = await kiStart({
+    igVerlauf: [
+      // gleicher Text, aber VOR dem Entwurf geschrieben
+      { id: 'h1', zeit: KI_ZEIT - 600000, fbid: '900000000000222', von: 'tzampasfood', text: KI_TEXT },
+      // danach, aber ganz anderer Inhalt
+      { id: 'h2', zeit: KI_ZEIT + 600000, fbid: '900000000000222', von: 'tzampasfood', text: 'Schönes Wochenende!' },
+      // das Gegenüber zitiert den Text
+      { id: 'h3', zeit: KI_ZEIT + 700000, fbid: '900000000000111', von: 'zzz.sammel', text: KI_TEXT },
+    ],
+  });
+  await warte(w, 5000);
+  pruefe('Nicht als gesendet vermerkt', Object.keys(erledigt(store)).length === 0, JSON.stringify(erledigt(store)));
+}
+
+gruppe('KI-Antwort: „Verwerfen" blendet sie aus');
+{
+  const { doc, w, store } = await kiStart();
+  await warte(w, 3500);
+  const panel = await vlAuf(w, doc);
+  const weg = panel && [...panel.querySelectorAll('.igfu-ki button')].find((b) => b.textContent === 'Verwerfen');
+  if (weg) { klick(w, weg); await warte(w, 200); }
+  const e = Object.values(erledigt(store));
+  pruefe('Als verworfen vermerkt', e.length === 1 && e[0].art === 'verworfen', JSON.stringify(erledigt(store)));
+  pruefe('Nicht mehr im Menü', panel && !panel.querySelector('.igfu-ki'), panel && panel.textContent.slice(0, 120));
+  pruefe('Die Vorlage steht noch da', panel && /Ad-Codes/.test(panel.textContent), '');
+}
+
+gruppe('KI-Antwort: ohne Trennzeile kein Entwurf');
+{
+  const { doc, w } = await kiStart({ kommentare: { s1: [{ text: 'KI-Antwort · Stand 30.11.2026\nNur Begründung', wer: 'x', wann: KI_ZEIT }] } });
+  await warte(w, 3500);
+  const panel = await vlAuf(w, doc);
+  pruefe('Kein KI-Eintrag', panel && !panel.querySelector('.igfu-ki'), panel && panel.textContent.slice(0, 120));
 }
 
 gruppe('Sammler: der Korb verfällt nach sieben Tagen');

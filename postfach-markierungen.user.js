@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.3
+// @version      10.4
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -245,6 +245,18 @@
 .igfu-vl-eintrag:hover { background: rgb(var(--ig-highlight-background, 243, 245, 247)); }
 .igfu-vl-text { flex: 1; min-width: 0; }
 .igfu-vl-titel { font-weight: 600; margin-bottom: 2px; }
+/* KI-Antwort (10.4): fett, gruen, mit Badge, abgesetzt von den Vorlagen.
+   Keine festen Hex-Farben: durchscheinendes Gruen und Instagrams Variablen,
+   damit es im hellen wie im dunklen Modus lesbar bleibt. */
+.igfu-ki { background: rgba(34, 150, 70, .14); border-left: 4px solid rgb(34, 150, 70); }
+.igfu-ki:hover { background: rgba(34, 150, 70, .22); }
+.igfu-ki-titel { font-weight: 700; color: rgb(34, 150, 70); }
+.igfu-ki-badge { margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: rgb(34, 150, 70);
+  color: rgb(var(--ig-text-on-color, 255, 255, 255)); font-size: 10px; font-weight: 700; letter-spacing: .02em; vertical-align: 1px; }
+.igfu-ki-info { font-size: 11px; color: rgb(var(--ig-secondary-text, 106, 113, 122)); margin-bottom: 2px; }
+.igfu-ki-warnung { color: rgb(214, 130, 0); }
+.igfu-ki .igfu-vl-vorschau { font-weight: 600; }
+.igfu-ki-trenner { height: 1px; margin: 6px 4px; background: rgb(var(--ig-separator, 219, 223, 228)); }
 .igfu-vl-kuerzel { margin-left: 6px; font-weight: 400; font-size: 11px;
   color: rgb(var(--ig-secondary-text, 106, 113, 122)); }
 .igfu-vl-leiste { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 10px;
@@ -497,7 +509,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.3';
+  const VERSION = '10.4';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -707,7 +719,9 @@
   const META_TOKEN = 'meta:token:v1';
   const META_PAGE = 'meta:page:v1';
   const META_FUNDE = 'meta:funde:v1';
-  const META_VERSION = 'v21.0';
+  // Graph-API-Versionen gelten bei Meta rund zwei Jahre. v21.0 (Oktober 2024)
+  // lief damit im Herbst 2026 aus; 10.4 zieht auf v24.0 nach.
+  const META_VERSION = 'v24.0';
   const metaToken = () => String(GM_getValue(META_TOKEN, '') || '').trim();
   // Die Seiten-ID steht als asset_id in jeder Postfach-Adresse. Einmal gesehen,
   // wird sie behalten, damit sie auch ausserhalb des Postfachs zur Verfuegung
@@ -4367,9 +4381,28 @@
   // kamen. Wirft nie: jeder Fehler heisst nur „alles in den Rueckfall".
   async function verlaeufeUeberMeta(kandidaten, sag) {
     const ergebnis = { geholt: 0, nachrichten: 0, abgeschnitten: 0, rest: kandidaten.slice(), grund: '' };
-    if (!metaToken()) { ergebnis.grund = 'kein Meta-Token'; return ergebnis; }
+    if (!metaToken()) {
+      ergebnis.grund = 'kein Meta-Token';
+      metaStatusSetzen(false, ergebnis.grund);
+      return ergebnis;
+    }
+    // Die Seiten-ID lernte das Skript bis 10.3 nur aus `asset_id` in einer
+    // Adresse der Business Suite. Josia arbeitet aber auf instagram.com — dort
+    // gibt es sie nicht, und der API-Weg brach mit „Seiten-ID fehlt" ab
+    // (30.11.2026). Ein Seiten-Token kennt seine Seite selbst: /me liefert sie.
     if (!metaSeite()) {
-      ergebnis.grund = 'Seiten-ID unbekannt (einmal das Postfach in der Business Suite öffnen)';
+      try {
+        const ich = await metaRequest('/me?fields=id,name');
+        if (ich && /^\d+$/.test(String(ich.id || ''))) GM_setValue(META_PAGE, String(ich.id));
+      } catch (e) {
+        ergebnis.grund = e.message;
+        metaStatusSetzen(false, ergebnis.grund);
+        return ergebnis;
+      }
+    }
+    if (!metaSeite()) {
+      ergebnis.grund = 'Meta nennt zu diesem Token keine Seite — ist es ein Seiten-Token?';
+      metaStatusSetzen(false, ergebnis.grund);
       return ergebnis;
     }
     const nachHandle = new Map();
@@ -4593,9 +4626,13 @@
         return;
       }
       const frage = (teile.length ? teile.join(' ') + '\n\n' : '')
-        + ziele.length + ' Unterhaltung(en) kamen nicht über die API. Das Skript öffnet sie jetzt '
-        + 'nacheinander in diesem Tab (je ca. ' + Math.round(LAUF_PAUSE / 1000) + ' s) und liest mit. '
-        + 'Sie gelten danach bei Instagram als gelesen. Starten?';
+        + 'Fällig sind ' + kandidaten.length + ' Task(s): Frist heute oder früher, kein Endstatus, '
+        + 'keine Karteileiche — über alle Status, nicht nur laufende Beziehungen.\n\n'
+        + 'Es werden ' + ziele.length + ' Unterhaltung(en) von ' + api.rest.length + ' Task(s) geöffnet'
+        + (ohne.length ? ' (' + ohne.length + ' Task(s) ohne Instagram-Kennung übersprungen)' : '')
+        + ', nacheinander in diesem Tab, je ca. ' + Math.round(LAUF_PAUSE / 1000) + ' s — zusammen etwa '
+        + Math.max(1, Math.round(ziele.length * LAUF_PAUSE / 60000)) + ' Minuten. Das Skript liest mit. '
+        + 'Die Unterhaltungen gelten danach bei Instagram als gelesen. Starten?';
       if (!window.confirm(frage)) { toast('Tab-Lauf nicht gestartet.'); return; }
       laufStarten(ziele, ohne);
     } finally {
@@ -7003,6 +7040,10 @@
     kopf.append(suche, neuKnopf);
 
     const liste = el('div', 'igfu-vl-liste');
+    // Ganz oben, vor allen Vorlagen und unabhaengig von Suche und Filter: der
+    // offene KI-Entwurf zur Unterhaltung (10.4).
+    const ki = kiEintrag(panel, filter);
+    if (ki) { liste.appendChild(ki); liste.appendChild(el('div', 'igfu-ki-trenner')); }
     const alle = vorlagenAusCache();
     const urheber = vlUrheber(alle);
     // Ist die gefilterte Person weg - nachgeladen, umbenannt, Vorlage
@@ -7612,7 +7653,11 @@
     koLaedt = true;
     const fuer = koTid;
     try {
-      const liste = await koKommentareLaden(taskId);
+      // KI-Entwuerfe gehoeren ins Vorlagen-Menue, nicht in die Notizen
+      // (Josia, 30.11.2026). Sie werden hier abgezweigt.
+      const alle = await koKommentareLaden(taskId);
+      kiMerken(taskId, alle);
+      const liste = alle.filter((k) => !istKiKommentar(k));
       if (koTid !== fuer) return;
       koListe = liste;
       koFehler = '';
@@ -7783,7 +7828,7 @@
       koZeichnen();
       try {
         await cuRequest('POST', '/task/' + taskId + '/comment', { comment_text: text, notify_all: false });
-        if (koTid === fuer) { koEntwurf = ''; koListe = await koKommentareLaden(taskId); koOffen = true; }
+        if (koTid === fuer) { koEntwurf = ''; koListe = (await koKommentareLaden(taskId)).filter((k) => !istKiKommentar(k)); koOffen = true; }
         toast('Notiz gesichert.');
       } catch (e) {
         toast('ClickUp: ' + e.message);
@@ -7814,6 +7859,184 @@
     zeile.appendChild(knopf);
   }
 
+
+  // ======================= KI-Antworten (10.4) =========================
+  //
+  // Die Nachfass-Sitzung legt Entwuerfe als ClickUp-Kommentar am Task ab
+  // (Format in docs/entwicklung.md, 9f):
+  //
+  //   KI-Antwort · Stand 30.11.2026 · Postfach partner
+  //   Angenommen: …
+  //   Ton: …
+  //   ⚠ Unsicher: …
+  //   ---
+  //   <Text, genau so, wie er eingefuegt werden soll>
+  //
+  // Das Skript zeigt den neuesten offenen Entwurf ganz oben im Vorlagen-Menue
+  // (fett, gruen, Badge „KI-Antwort"). Ein Klick fuegt den Text ein — mehr
+  // nicht. Gesendet wird nur von Josia.
+  //
+  // Josia am 30.11.2026: Einfuegen allein laesst den Entwurf stehen; er
+  // verschwindet erst, wenn die Nachricht wirklich abgeschickt ist. Erkannt
+  // wird das am Verlauf: eine eigene Nachricht, *nach* dem Entwurf
+  // geschrieben, deren Text dem Entwurf entspricht oder nahekommt (Josia passt
+  // ihn vielleicht noch an). Im Zweifel bleibt er stehen. „Verwerfen" blendet
+  // ihn lokal aus. Beides steht nur im GM-Speicher, in ClickUp wird nichts
+  // geschrieben.
+  //
+  // Nicht in der Notiz-Leiste — dort wird er herausgefiltert.
+  const KI_KOPF = /^KI-Antwort\b/;
+  const KI_ERLEDIGT = 'ki:erledigt:v1';     // { [kommentarId]: { art, wann } }
+  const KI_EINGEFUEGT = 'ki:eingefuegt:v1'; // { [kommentarId]: wann }
+  const KI_FRISCH = 60000;                  // so lange gilt ein geladener Stand
+  const KI_AEHNLICH = 0.6;                  // ab hier gilt „das ist der Entwurf"
+
+  const istKiKommentar = (k) => KI_KOPF.test(String((k && k.text) || '').trim());
+
+  // Zerlegt einen Kommentar. Ohne die Trennzeile „---" ist es kein
+  // verwertbarer Entwurf: dann waere unklar, was eingefuegt werden soll, und
+  // die Begruendung landete in der Nachricht.
+  function kiZerlegen(k) {
+    const zeilen = String(k.text || '').replace(/\r/g, '').split('\n');
+    const trenner = zeilen.findIndex((z) => z.trim() === '---');
+    if (trenner < 1) return null;
+    const text = zeilen.slice(trenner + 1).join('\n').trim();
+    if (!text) return null;
+    const kopf = zeilen.slice(0, trenner).map((z) => z.trim()).filter(Boolean);
+    return { id: k.id, wann: k.wann, kopf: kopf[0], begruendung: kopf.slice(1), text };
+  }
+
+  const kiCache = {};   // taskId -> { stand, entwuerfe: [...] }
+  const kiLaedt = new Set();
+
+  function kiMerken(taskId, kommentare) {
+    kiCache[taskId] = {
+      stand: Date.now(),
+      entwuerfe: (kommentare || []).filter(istKiKommentar).map(kiZerlegen).filter(Boolean)
+        .sort((a, b) => b.wann - a.wann),
+    };
+  }
+
+  async function kiLaden(taskId) {
+    if (!taskId || kiLaedt.has(taskId)) return;
+    const c = kiCache[taskId];
+    if (c && Date.now() - c.stand < KI_FRISCH) return;
+    kiLaedt.add(taskId);
+    try { kiMerken(taskId, await koKommentareLaden(taskId)); } catch { /* bleibt beim alten Stand */ }
+    finally { kiLaedt.delete(taskId); }
+  }
+
+  const kiErledigt = () => GM_getValue(KI_ERLEDIGT, {}) || {};
+  function kiErledigen(id, art) {
+    const e = kiErledigt();
+    e[id] = { art, wann: Date.now() };
+    GM_setValue(KI_ERLEDIGT, e);
+  }
+
+  // Der neueste offene Entwurf zum Task.
+  function kiOffen(taskId) {
+    const c = kiCache[taskId];
+    if (!c) return null;
+    const e = kiErledigt();
+    return c.entwuerfe.find((x) => !e[x.id]) || null;
+  }
+
+  // Der Task zur offenen Unterhaltung — derselbe Weg wie beim Sammler.
+  function kiTaskJetzt() {
+    if (!isIG()) return null;
+    const m = IG_OFFEN.exec(location.pathname);
+    if (!m) return null;
+    const f = sammlerTask(m[2]);
+    return f && f.task && !f.task.leiche ? f.task : null;
+  }
+
+  // Aehnlichkeit zweier Texte ueber ihre Woerter (Dice-Koeffizient).
+  // Gross/klein, Satzzeichen und Emoji zaehlen nicht.
+  function kiWoerter(t) {
+    return String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+      .replace(/[^a-z0-9ß]+/g, ' ').trim().split(' ').filter(Boolean);
+  }
+  function kiAehnlich(a, b) {
+    const x = kiWoerter(a);
+    const y = kiWoerter(b);
+    if (!x.length || !y.length) return 0;
+    const zahl = new Map();
+    for (const w of x) zahl.set(w, (zahl.get(w) || 0) + 1);
+    let gemeinsam = 0;
+    for (const w of y) {
+      const n = zahl.get(w) || 0;
+      if (n > 0) { gemeinsam += 1; zahl.set(w, n - 1); }
+    }
+    return (2 * gemeinsam) / (x.length + y.length);
+  }
+
+  // Ist der Entwurf abgeschickt? Gelesen wird der sichtbare Verlauf, genau wie
+  // beim Sammler. Verglichen wird jede eigene Nachricht nach dem Entwurf —
+  // einzeln und die zusammenhaengende Folge, falls Josia ihn in zwei
+  // Nachrichten geteilt hat.
+  function kiGesendetPruefen() {
+    const task = kiTaskJetzt();
+    if (!task) return;
+    kiLaden(task.taskId);
+    const d = kiOffen(task.taskId);
+    if (!d) return;
+    const selbst = eigenerHandle().toLowerCase();
+    const selbstFbid = String(GM_getValue(IG_SELBST_FBID, '') || '');
+    const eigene = igNachrichtenLesen()
+      .filter((n) => n.zeit > d.wann && n.art === 'text' && n.text
+        && ((n.von && selbst && n.von === selbst) || (!n.von && selbstFbid && n.fbid === selbstFbid)))
+      .sort((a, b) => a.zeit - b.zeit);
+    if (!eigene.length) return;
+    let bester = 0;
+    for (const n of eigene) bester = Math.max(bester, kiAehnlich(n.text, d.text));
+    bester = Math.max(bester, kiAehnlich(eigene.map((n) => n.text).join('\n'), d.text));
+    if (bester >= KI_AEHNLICH) {
+      kiErledigen(d.id, 'gesendet');
+      toast('KI-Antwort als gesendet erkannt — sie steht nicht mehr unter Vorlagen.');
+    }
+  }
+
+  // Der Eintrag ganz oben im Vorlagen-Menue.
+  function kiEintrag(panel, filter) {
+    const task = kiTaskJetzt();
+    if (!task) return null;
+    const d = kiOffen(task.taskId);
+    if (!d) {
+      // Noch nicht geladen: nachholen und das Menue danach neu zeichnen.
+      if (!kiCache[task.taskId]) {
+        kiLaden(task.taskId).then(() => { if (vlOffen === panel && kiOffen(task.taskId)) vlListe(panel, filter); });
+      }
+      return null;
+    }
+    const box = el('div', 'igfu-vl-eintrag igfu-ki');
+    const mitte = el('div', 'igfu-vl-text');
+    const kopfzeile = el('div', 'igfu-vl-titel igfu-ki-titel', 'Nachfass-Entwurf');
+    kopfzeile.appendChild(el('span', 'igfu-ki-badge', 'KI-Antwort'));
+    mitte.appendChild(kopfzeile);
+    const eingefuegt = (GM_getValue(KI_EINGEFUEGT, {}) || {})[d.id];
+    const info = [d.kopf.replace(KI_KOPF, '').replace(/^\s*·\s*/, '')];
+    if (eingefuegt) info.push('eingefügt ' + koZeitpunkt(eingefuegt) + ', noch nicht gesendet');
+    mitte.appendChild(el('div', 'igfu-ki-info', info.filter(Boolean).join(' · ')));
+    for (const z of d.begruendung) mitte.appendChild(el('div', 'igfu-ki-info' + (/^⚠/.test(z) ? ' igfu-ki-warnung' : ''), z));
+    mitte.appendChild(el('div', 'igfu-vl-vorschau', vlVorschau(d.text)));
+    mitte.addEventListener('click', () => {
+      const e = GM_getValue(KI_EINGEFUEGT, {}) || {};
+      e[d.id] = Date.now();
+      GM_setValue(KI_EINGEFUEGT, e);
+      vlSchliessen();
+      vlEinsetzen(d.text);
+    });
+    const weg = el('button', 'igfu-link', 'Verwerfen');
+    weg.title = 'Blendet den Entwurf hier aus. In ClickUp bleibt er stehen.';
+    weg.addEventListener('click', (e) => {
+      e.stopPropagation();
+      kiErledigen(d.id, 'verworfen');
+      vlListe(panel, filter);
+    });
+    box.append(mitte, weg);
+    return box;
+  }
+
   let scheduled = null;
   const observer = new MutationObserver(() => {
     if (scheduled) return;
@@ -7836,6 +8059,8 @@
   setInterval(sammlerTakt, SAMMLER_TAKT);
   // Der Tab-Lauf, wenn einer aktiv ist (10.3).
   setInterval(laufTakt, 1000);
+  // KI-Antwort abgeschickt? Am Verlauf erkennen (10.4).
+  setInterval(kiGesendetPruefen, 3000);
   // Der Vorlagen-Knopf in der Verfassen-Zeile.
   setInterval(vlKnopfSetzen, 1500);
   // Die Leiste neben dem Namen und die Notizen am rechten Rand. Beide haengen
