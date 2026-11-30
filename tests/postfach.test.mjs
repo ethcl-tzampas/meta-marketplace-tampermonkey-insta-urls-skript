@@ -5919,6 +5919,76 @@ gruppe('KI-Antwort: „Verwerfen" blendet sie aus');
   pruefe('Die Vorlage steht noch da', panel && /Ad-Codes/.test(panel.textContent), '');
 }
 
+// 10.6: der Tag „ki-entwurf" geht beim Senden eines eingefügten Entwurfs ab.
+const kiMitTag = () => kiStart({ tasks: [sammelTask({ tags: ['ki-entwurf'] })] });
+const kiEinfuegen = async (w, doc) => {
+  await warte(w, 3500);
+  const panel = await vlAuf(w, doc);
+  const mitte = panel && panel.querySelector('.igfu-ki .igfu-vl-text');
+  if (mitte) { klick(w, mitte); await warte(w, 300); }
+  return !!mitte;
+};
+const enter = (w, doc) => doc.querySelector('div[role="textbox"]')
+  .dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+const tagWeg = (aufrufe) => aufrufe.some((a) => a.methode === 'DELETE' && a.pfad === '/task/s1/tag/ki-entwurf');
+
+gruppe('KI-Antwort: Senden mit Enter nimmt den Tag „ki-entwurf" ab');
+{
+  const { doc, w, aufrufe, serverTasks } = await kiMitTag();
+  pruefe('Entwurf eingefügt', await kiEinfuegen(w, doc), '');
+  pruefe('Nach dem Einfügen allein bleibt der Tag', !tagWeg(aufrufe), '');
+  // Josia passt den Text etwas an und sendet.
+  const feld = doc.querySelector('div[role="textbox"]');
+  feld.textContent = feld.textContent.replace('Magst du mir kurz sagen', 'Sag mir gern') + ' Danke!';
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), JSON.stringify(aufrufe.filter((a) => a.methode === 'DELETE')));
+  pruefe('Tag am Task weg', !serverTasks[0].tags.includes('ki-entwurf'), JSON.stringify(serverTasks[0].tags));
+}
+
+gruppe('KI-Antwort: Klick auf „Senden" nimmt den Tag ebenfalls ab');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await kiEinfuegen(w, doc);
+  const knopf = doc.createElement('div');
+  knopf.setAttribute('role', 'button');
+  knopf.textContent = 'Send';
+  doc.getElementById('vzeile').appendChild(knopf);
+  klick(w, knopf);
+  await warte(w, 600);
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), '');
+}
+
+gruppe('KI-Antwort: wer etwas ganz anderes sendet, behält den Tag');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await kiEinfuegen(w, doc);
+  doc.querySelector('div[role="textbox"]').textContent = 'Schönes Wochenende!';
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('Kein DELETE', !tagWeg(aufrufe), '');
+}
+
+gruppe('KI-Antwort: Enter ohne vorheriges Einfügen lässt den Tag stehen');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await warte(w, 3500);
+  doc.querySelector('div[role="textbox"]').textContent = KI_TEXT;
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('Kein DELETE', !tagWeg(aufrufe), '');
+}
+
+gruppe('KI-Antwort: „Verwerfen" nimmt den Tag ab');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await warte(w, 3500);
+  const panel = await vlAuf(w, doc);
+  const weg = panel && [...panel.querySelectorAll('.igfu-ki button')].find((b) => b.textContent === 'Verwerfen');
+  if (weg) { klick(w, weg); await warte(w, 600); }
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), '');
+}
+
 gruppe('KI-Antwort: ohne Trennzeile kein Entwurf');
 {
   const { doc, w } = await kiStart({ kommentare: { s1: [{ text: 'KI-Antwort · Stand 30.11.2026\nNur Begründung', wer: 'x', wann: KI_ZEIT }] } });

@@ -1161,6 +1161,19 @@ Im Zweifel bleibt er stehen. Dann einfach „Verwerfen“.
 Der Entwurf erscheint in beiden Postfächern und **nicht** in der Notiz-Leiste.
 Je Person steht immer nur der neueste offene Entwurf da.
 
+**Tag `ki-entwurf` (seit 10.6).** Die Nachfass-Sitzung setzt beim Ablegen eines
+Entwurfs den Tag `ki-entwurf` am Task. In ClickUp lässt sich danach filtern:
+Das ist die Liste „Nachricht kontrollieren und senden“. Das Skript nimmt den
+Tag wieder ab,
+- sobald du einen eingefügten Entwurf **abschickst**, per Enter oder mit dem
+  Senden-Knopf. Wie stark du ihn vorher umgeschrieben hast, spielt keine
+  Rolle. Schickst du in der Unterhaltung etwas ganz anderes, bleibt der Tag.
+  Einfügen allein ändert nichts.
+- bei „Verwerfen“, damit die Liste sich leert.
+
+Klappt das Entfernen nicht, etwa weil ClickUp nicht erreichbar ist, kommt
+eine Meldung, und der Tag bleibt stehen.
+
 ### Wo die Vorlagen liegen
 
 In der ClickUp-Liste **„Standardnachrichten"** im Space Marketing. Ein Task je

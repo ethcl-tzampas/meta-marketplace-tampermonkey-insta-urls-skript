@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.5
+// @version      10.6
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -509,7 +509,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.5';
+  const VERSION = '10.6';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -7981,6 +7981,59 @@
 
   const istKiKommentar = (k) => KI_KOPF.test(String((k && k.text) || '').trim());
 
+  // Der Tag „ki-entwurf" (10.6). Die Nachfass-Sitzung setzt ihn beim Posten
+  // eines Entwurfs; Josia filtert in ClickUp danach („Nachricht kontrollieren
+  // und senden"). Das Skript nimmt ihn wieder ab, sobald Josia einen
+  // eingefuegten Entwurf *abschickt* — nicht beim Einfuegen, nicht beim
+  // naechsten Export (beides von ihm abgelehnt, 30.11.2026). Ausserdem beim
+  // Verwerfen, damit die Liste sich leert.
+  const KI_TAG = 'ki-entwurf';
+  // Ab hier gilt der Feldinhalt beim Senden noch als „der Entwurf". Bewusst
+  // niedrig: wie stark Josia umschreibt, soll keine Rolle spielen. Nur eine
+  // ganz andere Nachricht laesst den Tag stehen.
+  const KI_SENDE_MINDEST = 0.3;
+  let kiEinfuegung = null;   // { tid, taskId, id, text } — zuletzt eingefuegt
+
+  function kiTagAbnehmen(taskId, warum) {
+    if (!taskId) return;
+    cuTagSetzen(taskId, KI_TAG, '', false)
+      .then(() => {
+        for (const t of alleTasks()) {
+          if (t.taskId === taskId && Array.isArray(t.tags)) t.tags = t.tags.filter((x) => x !== KI_TAG);
+        }
+        toast('Tag „' + KI_TAG + '" entfernt (' + warum + ').');
+      })
+      .catch((e) => toast('Tag „' + KI_TAG + '" konnte nicht entfernt werden: ' + e.message));
+  }
+
+  // Wird beim Druecken von Enter im Nachrichtenfeld oder beim Klick auf
+  // „Senden" aufgerufen — *bevor* Instagram das Feld leert.
+  function kiSendenErkannt() {
+    const e = kiEinfuegung;
+    if (!e) return;
+    const m = IG_OFFEN.exec(location.pathname);
+    if (!m || m[2] !== e.tid) { kiEinfuegung = null; return; }
+    const feld = vlFeld();
+    const text = feld ? String(feld.innerText || feld.textContent || '') : '';
+    if (!text.trim()) return;
+    if (kiAehnlich(text, e.text) < KI_SENDE_MINDEST) return;
+    kiEinfuegung = null;
+    kiTagAbnehmen(e.taskId, 'KI-Antwort gesendet');
+  }
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+    const t = ev.target;
+    if (t && t.closest && t.closest('div[role="textbox"]')) kiSendenErkannt();
+  }, true);
+  document.addEventListener('click', (ev) => {
+    const t = ev.target;
+    const b = t && t.closest && t.closest('[role="button"], button');
+    if (!b || b.closest('.igfu-vl-panel')) return;
+    const name = String(b.getAttribute('aria-label') || b.textContent || '').trim();
+    if (/^(send|senden)$/i.test(name)) kiSendenErkannt();
+  }, true);
+
   // Zerlegt einen Kommentar. Ohne die Trennzeile „---" ist es kein
   // verwertbarer Entwurf: dann waere unklar, was eingefuegt werden soll, und
   // die Begruendung landete in der Nachricht.
@@ -8111,6 +8164,8 @@
       const e = GM_getValue(KI_EINGEFUEGT, {}) || {};
       e[d.id] = Date.now();
       GM_setValue(KI_EINGEFUEGT, e);
+      const m = IG_OFFEN.exec(location.pathname);
+      kiEinfuegung = { tid: m ? m[2] : '', taskId: task.taskId, id: d.id, text: d.text };
       vlSchliessen();
       vlEinsetzen(d.text);
     });
@@ -8119,6 +8174,8 @@
     weg.addEventListener('click', (e) => {
       e.stopPropagation();
       kiErledigen(d.id, 'verworfen');
+      if (kiEinfuegung && kiEinfuegung.id === d.id) kiEinfuegung = null;
+      kiTagAbnehmen(task.taskId, 'KI-Antwort verworfen');
       vlListe(panel, filter);
     });
     box.append(mitte, weg);

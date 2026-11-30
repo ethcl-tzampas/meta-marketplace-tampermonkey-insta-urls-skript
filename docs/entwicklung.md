@@ -2004,7 +2004,30 @@ Dice-Koeffizient über die Wörter (`kiAehnlich()`). Klein- und Großschreibung,
 Satzzeichen und Emoji zählen nicht. Ab `KI_AEHNLICH` = 0,6 gilt der Entwurf als
 gesendet: `ki:erledigt:v1` = `gesendet`. Darunter bleibt er stehen. Nachrichten
 des Gegenübers und ältere eigene Nachrichten zählen nie. „Verwerfen“ setzt
-`verworfen`. Nach ClickUp wird in keinem der Fälle etwas geschrieben.
+`verworfen`. Nach ClickUp wird in keinem der Fälle etwas geschrieben, bis
+auf den Tag aus dem nächsten Absatz.
+
+**Tag `ki-entwurf` (10.6).** Die Nachfass-Sitzung setzt ihn beim Posten. Josia
+filtert in ClickUp danach. Am 30.11.2026 entschied er: Der Tag geht ab, wenn er
+einen eingefügten Entwurf **sendet**, nicht beim Einfügen und nicht erst beim
+nächsten Export.
+- `kiEinfuegung` merkt sich nach dem Klick auf den Entwurf Unterhaltung, Task
+  und Text.
+- Zwei Lauscher im Erfassungsmodus (capture) laufen, bevor Instagram das Feld
+  leert: `keydown` Enter ohne Shift im `div[role="textbox"]` und ein Klick auf
+  einen Knopf mit Namen bzw. aria-label „Send“/„Senden“. Beide rufen
+  `kiSendenErkannt()`.
+- Dort gilt: dieselbe Unterhaltung, das Feld nicht leer und `kiAehnlich(Feld,
+  Entwurf)` ≥ `KI_SENDE_MINDEST` = 0,3. Die Schwelle ist bewusst niedrig, denn
+  wie stark Josia umschreibt, soll keine Rolle spielen. Nur „etwas ganz
+  anderes“ lässt den Tag stehen. Danach folgt
+  `cuTagSetzen(taskId, 'ki-entwurf', '', false)`, also DELETE.
+- „Verwerfen“ nimmt den Tag ebenfalls ab. Das ist Ermessen der Sammler-Sitzung:
+  Die Liste soll sich leeren, und ein verworfener Entwurf ist nicht mehr offen.
+- Der Entwurf selbst verschwindet weiterhin erst über die Erkennung am Verlauf.
+  Tag und Entwurf sind zwei getrennte Zustände.
+- Das Abnehmen eines Tags ist kein Statuswechsel, deshalb greift die
+  Endstatus-Schranke dafür nicht.
 
 ## 9c. Das Einstellungs-Formular (9.9)
 
