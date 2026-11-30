@@ -2167,8 +2167,29 @@ Unterhaltung, nur Struktur, keine Inhalte notiert:
 - Erst lesen, wenn dieselbe Adresse zweimal gesehen wurde (Nachprobe nach
   700 ms). Das ist dieselbe Lücke wie bei `karteStabil()`: Beim Wechsel steht
   die neue Adresse kurz über dem alten Verlauf.
-- Ein Absender, der weder das eigene Konto noch der Handle des Tasks ist,
-  verwirft den ganzen Takt. Lieber nichts als eine fremde Nachricht im Korb.
+- Fremde Verläufe (seit 10.5 über die Absender-Kennungen). **Bis 10.4** wurde
+  der ganze Takt verworfen, sobald im aria-label ein anderer Name stand als der
+  Handle des Tasks. Im ersten echten Tab-Lauf (30.11.2026) brachte das von 234
+  geöffneten Unterhaltungen nur 28 in den Korb. Die Gründe wurden damals nicht
+  protokolliert, die Schranke ist der wahrscheinlichste. Das Label ist nicht
+  verlässlich der Handle: Es kann der Anzeigename sein, und Handles ändern sich.
+  Seit 10.5 wird nur verworfen, wenn
+  1. mehr als eine fremde `sender_fbid` in der Ansicht steht (eine
+     1:1-Unterhaltung hat genau ein Gegenüber),
+  2. die fremde Kennung von der abweicht, die am Korb-Eintrag gemerkt ist
+     (`gegenueberFbid`),
+  3. ein Label den Handle eines **anderen** Tasks im CRM nennt.
+  Die Richtung kommt aus „eigen“ (Label gleich eigener Handle oder eigene
+  fbid), sonst gilt die Nachricht als Gegenüber.
+- Jeder Ausstieg hinterlässt seinen Grund (`sammlerGrund`): kein Task,
+  Karteileiche, Endstatus, keine Frist, Frist noch nicht erreicht, keine
+  Nachrichten sichtbar, fremde Absender verworfen, gelesen. Der Tab-Lauf zählt
+  sie in `nachfass:lauf:v1` → `gruende` und zeigt am Ende eine Zusammenfassung
+  (Meldung, Standzeile, `letzterLauf` in der Export-Datei, nur Zahlen). Ist ein
+  Grund endgültig (`LAUF_ENDGUELTIG`), geht der Lauf sofort weiter, statt 20 s
+  zu warten. Landet Instagram ohne Kennung in der Adresse, etwa bei einer
+  veralteten Kennung, zählt das als „Unterhaltung nicht gefunden“ und hält den
+  Lauf nicht mehr an.
 - `sammelText()` entfernt elfstellige Zahlen (§ 139b Abs. 2 AO, Steuer-ID) und
   IBAN-Muster, kürzt auf 4000 Zeichen.
 - Höchstens 400 Nachrichten je Unterhaltung, die ältesten fallen heraus.
@@ -2290,6 +2311,14 @@ unbeaufsichtigter Lauf“ aus der Übergabe stammt nicht von ihm. Deshalb jetzt
   Prüfung nicht. Ohne diese Ausnahme brach der Lauf in der Pause ab, weil noch
   die alte Seite dastand (im Prüfstand gefunden).
 - Anzeige `.igfu-lauf` unten links mit Stopp.
+- Meta-Zeitüberschreitung (30.11.2026, noch mit v21.0: „Meta hat zu lange
+  gebraucht“): Seit 10.5 gilt ein Zeitlimit von 60 s statt 25 s, 25 statt 50
+  Unterhaltungen je Seite und ein zweiter Versuch nach 3 s bei
+  wiederholbaren Fehlern (`metaMitWiederholung()`), nicht bei Token-Fehlern.
+- Ein zweiter Tab mit einer Instagram-Profilseite wird **nicht** vom Skript
+  geöffnet. Jedes `window.open` hängt an einem Klick. Profilseiten öffnet nur
+  der Link „@handle“ in der Notiz-Leiste (`target=_blank`), und auch der nur
+  beim Klick.
 
 **Meta-Doku-Stand (30.11.2026)**, Belege in der Übergabe an Josia: Standard
 Access genügt für Apps, die nur Rolleninhaber nutzen, also ohne App Review.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.4
+// @version      10.5
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -509,7 +509,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.4';
+  const VERSION = '10.5';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -749,7 +749,10 @@
         // In der Adresse stuende er in jedem Protokoll und jeder Fehlermeldung.
         url: /^https:/.test(pfad) ? pfad : 'https://graph.facebook.com/' + META_VERSION + pfad,
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
-        timeout: 25000,
+        // 60 s statt 25 s: Am 30.11.2026 brach der erste echte Abruf mit
+        // „Meta hat zu lange gebraucht" ab — die Unterhaltungsliste mit
+        // Teilnehmern ist bei Meta langsam.
+        timeout: 60000,
         onload: (a) => {
           let k = null;
           try { k = a.responseText ? JSON.parse(a.responseText) : {}; } catch (e) { k = null; }
@@ -4144,6 +4147,9 @@
   }
 
   let sammlerVorig = '';
+  // Warum der Sammler bei einer Unterhaltung (nicht) gelesen hat — fuer die
+  // Zusammenfassung am Ende des Tab-Laufs.
+  const sammlerGrund = new Map();
   let sammlerNachprobe = null;
   const sammlerGemeldet = new Set();
 
@@ -4161,21 +4167,22 @@
       sammlerNachprobe = setTimeout(sammlerTakt, SAMMLER_NACHPROBE);
       return;
     }
+    // Jeder Ausstieg hinterlaesst seinen Grund (10.5). Der erste echte
+    // Tab-Lauf (30.11.2026) oeffnete 234 Unterhaltungen und brachte 28 in den
+    // Korb, ohne dass irgendwo stand, warum die anderen fehlten.
+    const grund = (g) => { sammlerGrund.set(tid, g); };
     const fund = sammlerTask(tid);
     const task = fund && fund.task;
-    if (!nachfassKandidat(task)) return;
+    if (!task) return grund('kein Task');
+    if (!nachfassKandidat(task)) {
+      return grund(task.leiche ? 'Karteileiche' : istEndstatus(task.status) ? 'Endstatus'
+        : !task.due ? 'keine Frist' : 'Frist noch nicht erreicht');
+    }
     const gelesen = igNachrichtenLesen();
-    if (!gelesen.length) return;
+    if (!gelesen.length) return grund('keine Nachrichten sichtbar');
 
     const selbst = eigenerHandle().toLowerCase();
     const zielHandle = String(handleVonTask(task) || '').toLowerCase();
-    // Schranke gegen den fremden Verlauf: steht an einer Nachricht ein
-    // Absender, der weder das eigene Konto noch der Handle des Tasks ist,
-    // gehoert die Ansicht nicht (mehr) zu dieser Unterhaltung. Dann lieber
-    // gar nichts als eine fremde Nachricht im Korb.
-    for (const n of gelesen) {
-      if (n.von && n.von !== selbst && zielHandle && n.von !== zielHandle) return;
-    }
     // Die eigene Absender-Kennung merken. Damit laesst sich die Richtung auch
     // bei Zeilen bestimmen, an denen (noch) kein aria-label haengt.
     let selbstFbid = String(GM_getValue(IG_SELBST_FBID, '') || '');
@@ -4183,6 +4190,31 @@
       if (n.von && selbst && n.von === selbst && n.fbid && n.fbid !== selbstFbid) {
         selbstFbid = n.fbid;
         GM_setValue(IG_SELBST_FBID, selbstFbid);
+      }
+    }
+    const eigen = (n) => (n.von && selbst && n.von === selbst) || (selbstFbid && n.fbid === selbstFbid);
+    // Schranke gegen den fremden Verlauf, seit 10.5 ueber die Absender-
+    // Kennungen statt ueber den Namen im aria-label.
+    //
+    // Bis 10.4 wurde verworfen, sobald im Label ein anderer Name stand als der
+    // Handle des Tasks. Das Label ist aber nicht verlaesslich der Handle (es
+    // kann der Anzeigename sein, und Handles aendern sich) — damit fiel im
+    // Zweifel die ganze Unterhaltung weg. Jetzt gilt:
+    //   - Eine 1:1-Unterhaltung hat genau ein Gegenueber. Stehen zwei
+    //     verschiedene fremde Absender-Kennungen in der Ansicht, ist sie
+    //     gemischt: verwerfen.
+    //   - Die Kennung des Gegenuebers wird am Korb-Eintrag gemerkt. Taucht beim
+    //     naechsten Lesen eine andere auf, gehoert die Ansicht nicht hierher.
+    //   - Nennt ein Label den Handle eines *anderen* Tasks im CRM, ist das ein
+    //     sicheres Zeichen fuer die falsche Unterhaltung: verwerfen.
+    const fremde = new Set(gelesen.filter((n) => !eigen(n) && n.fbid).map((n) => n.fbid));
+    if (selbst && fremde.size > 1) return grund('fremde Absender verworfen');
+    const vorher = (korbLaden()[tid] || {}).gegenueberFbid;
+    if (vorher && fremde.size === 1 && !fremde.has(vorher)) return grund('fremde Absender verworfen');
+    for (const n of gelesen) {
+      if (!n.von || n.von === selbst || n.von === zielHandle) continue;
+      if (alleTasks().some((x) => !x.leiche && String(handleVonTask(x) || '').toLowerCase() === n.von)) {
+        return grund('fremde Absender verworfen');
       }
     }
 
@@ -4206,9 +4238,9 @@
     let dazu = 0;
     for (const n of gelesen) {
       let richtung = '?';
-      if (n.von) richtung = n.von === selbst ? 'ich' : 'gegenueber';
-      else if (selbstFbid && n.fbid === selbstFbid) richtung = 'ich';
-      else if (selbstFbid && n.fbid) richtung = 'gegenueber';
+      if (eigen(n)) richtung = 'ich';
+      else if (n.fbid && fremde.has(n.fbid)) richtung = 'gegenueber';
+      else if (n.von && selbst) richtung = 'gegenueber';
       const alt = u.nachrichten[n.id];
       if (!alt) dazu += 1;
       u.nachrichten[n.id] = {
@@ -4225,8 +4257,10 @@
       ids.sort((a, b) => u.nachrichten[a].zeit - u.nachrichten[b].zeit);
       for (const id of ids.slice(0, ids.length - SAMMLER_MAX_NACHRICHTEN)) delete u.nachrichten[id];
     }
+    if (fremde.size === 1) u.gegenueberFbid = [...fremde][0];
     korb[tid] = u;
     korbSpeichern(korb);
+    grund('gelesen');
     if (neu || !sammlerGemeldet.has(tid)) {
       sammlerGemeldet.add(tid);
       toast('Sammler: Verlauf mitgelesen (' + Object.keys(u.nachrichten).length + ' Nachrichten).'
@@ -4264,6 +4298,12 @@
       skript: VERSION,
       exportiert: new Date().toISOString(),
       eigenesKonto: eigenerHandle(),
+      // Zahlen des letzten Tab-Laufs, ohne Namen: wie viele gelesen, wie viele
+      // aus welchem Grund nicht. Damit sieht die Nachfass-Sitzung, was fehlt.
+      letzterLauf: (() => {
+        const l = laufStand();
+        return l && l.gruende ? { ziele: l.ziele.length, gruende: l.gruende, ohneKennung: l.ohne || 0 } : null;
+      })(),
       unterhaltungen,
     }, null, 2);
   }
@@ -4346,13 +4386,26 @@
       + (s.partner ? ', Partner-Postfach über die API: ' + s.partner : '') + '.';
   }
 
+  // Ein zweiter Versuch nach kurzer Pause, wenn Meta nur gerade langsam oder
+  // ueberlastet war (Zeitueberschreitung, 5xx, Limit). Token-Fehler nicht.
+  async function metaMitWiederholung(pfad) {
+    try {
+      return await metaRequest(pfad);
+    } catch (e) {
+      if (!e.wiederholbar) throw e;
+      await pause(3000);
+      return metaRequest(pfad);
+    }
+  }
+
   async function metaOrdnerUnterhaltungen(ordner) {
     const raus = [];
     let pfad = '/' + encodeURIComponent(metaSeite()) + '/conversations?platform=instagram'
       + (ordner ? '&folder=' + encodeURIComponent(ordner) : '')
-      + '&fields=participants,updated_time&limit=50';
-    for (let runde = 0; runde < 20; runde++) {
-      const d = await metaRequest(pfad);
+      // 25 statt 50 je Seite: kleinere Antworten, weniger Zeitueberschreitungen.
+      + '&fields=participants,updated_time&limit=25';
+    for (let runde = 0; runde < 40; runde++) {
+      const d = await metaMitWiederholung(pfad);
       for (const u of d.data || []) raus.push(u);
       const weiter = d.paging && d.paging.next;
       if (!weiter || !(d.data || []).length) break;
@@ -4453,7 +4506,7 @@
         sag('Hole Verlauf ' + (ergebnis.geholt + 1) + ' über Meta …');
         let d;
         try {
-          d = await metaRequest('/' + encodeURIComponent(f.id) + '/messages?fields='
+          d = await metaMitWiederholung('/' + encodeURIComponent(f.id) + '/messages?fields='
             + 'id,created_time,from,message,attachments,shares,story&limit=' + META_MAX_NACHRICHTEN);
         } catch (e) {
           await pause(META_PAUSE);
@@ -4551,25 +4604,39 @@
     const ziel = l.ziele[l.i];
     if (!ziel) { laufAbbrechen('Nachfass-Lauf beendet.'); return; }
     const m = IG_OFFEN.exec(location.pathname);
-    if (!m || m[2] !== ziel.tid) {
-      // Nicht auf dem erwarteten Ziel — etwa weil Josia woanders hingeklickt
+    // Ohne Kennung in der Adresse hat Instagram die Unterhaltung nicht
+    // geoeffnet (veraltete Kennung, Weiterleitung ins Postfach). Das ist ein
+    // Ergebnis, kein Grund zum Anhalten — aber erst nach einer kurzen Frist,
+    // denn beim Laden steht kurz eine Zwischenadresse da.
+    const nichtGefunden = !m && Date.now() - seiteGeladen > 4000;
+    if (!m && !nichtGefunden) return;
+    if (m && m[2] !== ziel.tid) {
+      // Eine *andere* Unterhaltung — etwa weil Josia woanders hingeklickt
       // hat. Dann haelt der Lauf an, statt ihn zurueckzuzerren.
       laufAbbrechen('Nachfass-Lauf angehalten — die Seite zeigt eine andere Unterhaltung.');
       return;
     }
     const u = korbLaden()[ziel.tid];
-    const fertig = u && u.aktualisiert >= seiteGeladen;
+    const fertig = !nichtGefunden && u && u.aktualisiert >= seiteGeladen;
+    const g = nichtGefunden ? 'Unterhaltung nicht gefunden' : (sammlerGrund.get(ziel.tid) || '');
+    // Gruende, die sich durch Warten nicht mehr aendern: gleich weiter.
+    const endgueltig = nichtGefunden || LAUF_ENDGUELTIG.includes(g);
     const zuLange = Date.now() - seiteGeladen > LAUF_WARTEN_MAX;
-    if (!fertig && !zuLange) return;
+    if (!fertig && !endgueltig && !zuLange) return;
+    const ergebnis = fertig ? 'gelesen'
+      : (g && g !== 'gelesen' ? g : 'keine Nachrichten sichtbar (Zeitüberschreitung)');
+    l.gruende = l.gruende || {};
+    l.gruende[ergebnis] = (l.gruende[ergebnis] || 0) + 1;
     if (fertig) l.gesammelt += 1; else l.leer += 1;
     l.i += 1;
     laufSpeichern(l);
     if (l.i >= l.ziele.length) {
       l.aktiv = false;
+      l.ende = Date.now();
       laufSpeichern(l);
       laufAnzeigeSetzen();
-      toast('Nachfass-Lauf fertig: ' + l.gesammelt + ' Verläufe mitgelesen'
-        + (l.leer ? ', ' + l.leer + ' ohne Ergebnis' : '') + '. Jetzt unter Einstellungen den Korb exportieren.');
+      toast('Nachfass-Lauf fertig. ' + laufZusammenfassung(l) + ' Jetzt unter Einstellungen den Korb exportieren.');
+      if (standAnzeigenGlobal) standAnzeigenGlobal();
       return;
     }
     // Feste Pause ab dem Laden der Seite, dann die naechste.
@@ -4579,6 +4646,19 @@
       if (!jetzt || !jetzt.aktiv) { laufWeiter = null; return; }
       laufGeheZu(jetzt.ziele[jetzt.i].tid);
     }, warten);
+  }
+
+  // Gruende, bei denen Warten nichts mehr aendert (10.5).
+  const LAUF_ENDGUELTIG = ['kein Task', 'Karteileiche', 'Endstatus', 'keine Frist',
+    'Frist noch nicht erreicht', 'fremde Absender verworfen'];
+
+  // „12 gelesen, 3 Endstatus, …" — gelesen zuerst, dann nach Haeufigkeit.
+  function laufZusammenfassung(l) {
+    const g = (l && l.gruende) || {};
+    const teile = Object.entries(g).sort((a, b) => (a[0] === 'gelesen' ? -1 : b[0] === 'gelesen' ? 1 : b[1] - a[1]))
+      .map(([name, zahl]) => zahl + ' ' + name);
+    if (l && l.ohne) teile.push(l.ohne + ' Task(s) ohne Instagram-Kennung übersprungen');
+    return teile.length ? teile.join(', ') + '.' : 'Noch kein Ergebnis.';
   }
 
   // Die Anzeige unten links, solange ein Lauf aktiv ist — mit Stopp.
@@ -5597,6 +5677,14 @@
       const blind = ohneSchluessel().length;
       if (blind) {
         teile.push(blind + ' Task(s) ohne Handle und ohne Mail — beim Zuordnen unsichtbar.');
+      }
+      // Ergebnis des letzten Tab-Laufs (10.5): was gelesen wurde und warum der
+      // Rest nicht.
+      const letzter = laufStand();
+      if (letzter && letzter.gruende) {
+        teile.push((letzter.aktiv ? 'Tab-Lauf läuft (' + letzter.i + ' von ' + letzter.ziele.length + '): '
+          : 'Letzter Tab-Lauf' + (letzter.ende ? ' (' + datumKurz(letzter.ende) + ')' : '') + ': ')
+          + laufZusammenfassung(letzter));
       }
       const korbStand = korbZahlen();
       teile.push(korbStand.unterhaltungen

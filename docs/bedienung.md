@@ -669,6 +669,14 @@ Einstellungen → Nachfass-Sammler. Der Knopf geht in zwei Stufen vor:
    Unterhaltung an, hält der Lauf an. Am Ende meldet er sich, und du
    exportierst den Korb.
 
+   **Seit 10.5 sagt er am Ende, was er geschafft hat** und warum der Rest
+   fehlt, etwa: „80 gelesen, 30 Endstatus, 12 keine Nachrichten sichtbar,
+   4 Unterhaltung nicht gefunden, 2 Task(s) ohne Instagram-Kennung
+   übersprungen“. Dieselbe Zeile steht danach in der Standzeile des Panels
+   und, nur als Zahlen, in der Export-Datei. Unterhaltungen, bei denen nichts
+   mehr zu holen ist (Endstatus, Karteileiche, keine Frist), überspringt der
+   Lauf ohne Wartezeit.
+
 Der Knopf muss auf instagram.com/direct gedrückt werden, damit der Tab-Lauf
 starten kann. In der Business Suite holt er nur, was über die API kommt.
 

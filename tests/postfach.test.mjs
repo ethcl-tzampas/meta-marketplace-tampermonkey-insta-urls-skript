@@ -5436,17 +5436,57 @@ for (const [fall, extra] of [
 
 gruppe('Sammler: ein fremder Verlauf unter der Adresse wird verworfen');
 {
-  // Beim Wechsel steht kurz die neue Adresse über dem alten Verlauf. Gehört
-  // ein Absender weder zum eigenen Konto noch zum Task, wird nichts genommen.
+  // Beim Wechsel steht kurz die neue Adresse über dem alten Verlauf. Nennt
+  // ein Absender den Handle eines *anderen* Tasks im CRM, wird nichts genommen.
   const { w, store } = await starte({
     speicher: MIT_CLICKUP,
     ig: [SAMMEL_ZEILE],
     igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
     igVerlauf: [{ id: 'f1', zeit: T0, fbid: '900000000000333', von: 'zzz.jemand.anders', text: 'Hallo' }],
+    tasks: [sammelTask(), sammelTask({ id: 's9', name: 'zzz.jemand.anders — Anders', due: null,
+      beschreibung: 'x\nigfu-handle: zzz.jemand.anders' })],
+  });
+  await warte(w, 4600);
+  pruefe('Korb bleibt leer', !korbVon(store)[SAMMEL_TID], JSON.stringify(korbVon(store)).slice(0, 120));
+}
+
+gruppe('Sammler: zwei verschiedene fremde Absender in einer 1:1-Unterhaltung — verworfen');
+{
+  const { w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: [
+      { id: 'x1', zeit: T0, fbid: '900000000000111', von: 'zzz.sammel', text: 'Eins' },
+      { id: 'x2', zeit: T0 + 100000, fbid: '900000000000444', von: 'zzz.sammel', text: 'Zwei' },
+      { id: 'x3', zeit: T0 + 200000, fbid: '900000000000222', von: 'tzampasfood', text: 'Drei' },
+    ],
     tasks: [sammelTask()],
   });
   await warte(w, 4600);
   pruefe('Korb bleibt leer', !korbVon(store)[SAMMEL_TID], JSON.stringify(korbVon(store)).slice(0, 120));
+}
+
+// 10.5: Bis 10.4 fiel eine Unterhaltung weg, sobald im aria-label ein anderer
+// Name stand als der Handle des Tasks — etwa ein Anzeigename oder ein
+// geänderter Handle. Im ersten echten Tab-Lauf kamen so nur 28 von 234 an.
+gruppe('Sammler: ein Label mit unbekanntem Namen verwirft die Unterhaltung nicht mehr');
+{
+  const { w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: [
+      { id: 'y1', zeit: T0, fbid: '900000000000111', von: 'sammelanzeige', text: 'Paket ist da' },
+      { id: 'y2', zeit: T0 + 100000, fbid: '900000000000222', von: 'tzampasfood', text: 'Super!' },
+    ],
+    tasks: [sammelTask()],
+  });
+  await warte(w, 4600);
+  const u = korbVon(store)[SAMMEL_TID];
+  pruefe('Gelesen', !!u, JSON.stringify(korbVon(store)).slice(0, 120));
+  pruefe('Richtung trotzdem richtig', u && u.nachrichten.y1.von === 'gegenueber' && u.nachrichten.y2.von === 'ich',
+    JSON.stringify(u && u.nachrichten));
 }
 
 gruppe('Sammler: merkt sich, dass die Unterhaltung vor dem Öffnen ungelesen war');
@@ -5619,6 +5659,19 @@ gruppe('Verläufe holen: über die Meta-API, Partner-Ordner ohne Berechtigung');
   pruefe('Kein Token in einer Adresse', !aufrufe.some((a) => /EAAG_geheim/.test(a.pfad)), '');
 }
 
+gruppe('Verläufe holen: Meta ist einmal zu langsam — der zweite Versuch klappt');
+{
+  let zahl = 0;
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    fehler: (m, p) => (p === 'META' && zahl++ === 0 ? 'netz' : null),
+    metaVerlaeufe: { normal: [{ id: 'k_5', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 8000);
+  pruefe('Verlauf trotzdem über die API', !!korbVon(store)['api:normal:k_5'], JSON.stringify(Object.keys(korbVon(store))));
+}
+
 gruppe('Verläufe holen: mehr als 20 Nachrichten werden als gekürzt markiert');
 {
   const { doc, w, store } = await starte({
@@ -5715,6 +5768,26 @@ gruppe('Tab-Lauf: liest mit und geht zur nächsten Unterhaltung');
   const l = laufVon(store);
   pruefe('Verlauf mitgelesen', !!korbVon(store)[SAMMEL_TID], '');
   pruefe('Der Lauf steht auf der zweiten Unterhaltung', l && l.aktiv && l.i === 1 && l.gesammelt === 1, JSON.stringify(l));
+}
+
+gruppe('Tab-Lauf: am Ende eine Zusammenfassung mit Gründen');
+{
+  const { doc, w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, i: 0, start: Date.now(), ohne: 2, gesammelt: 0, leer: 0,
+      ziele: [{ tid: SAMMEL_TID, taskId: 's1' }] } },
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    // Endstatus: der Sammler liest nicht, der Lauf geht ohne Wartezeit weiter.
+    tasks: [sammelTask({ status: 'abgesagt', farbe: '#e5484d' })],
+  });
+  await warte(w, 4000);
+  const l = laufVon(store);
+  pruefe('Lauf beendet', l && l.aktiv === false && l.i === 1, JSON.stringify(l));
+  pruefe('Grund steht im Lauf', l && l.gruende && l.gruende.Endstatus === 1, JSON.stringify(l && l.gruende));
+  const meldung = (doc.querySelector('#igfu-toast') || {}).textContent || '';
+  pruefe('Die Meldung nennt Grund und Übersprungene', /1 Endstatus/.test(meldung) && /2 Task\(s\) ohne Instagram-Kennung/.test(meldung), meldung);
+  pruefe('Die Standzeile auch', /Letzter Tab-Lauf/.test(standzeile(doc)) && /1 Endstatus/.test(standzeile(doc)), standzeile(doc).slice(0, 400));
 }
 
 gruppe('Tab-Lauf: Stopp hält ihn an');
