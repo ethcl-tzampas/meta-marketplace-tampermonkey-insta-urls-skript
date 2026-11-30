@@ -5890,14 +5890,12 @@ gruppe('KI-Antwort: verschwindet, wenn eine eigene, ähnliche Nachricht danach i
   pruefe('Nicht mehr unter Vorlagen', panel && !panel.querySelector('.igfu-ki'), panel && panel.textContent.slice(0, 120));
 }
 
-gruppe('KI-Antwort: bleibt bei fremdem, unähnlichem oder älterem Text stehen');
+gruppe('KI-Antwort: bleibt bei fremdem oder älterem Text stehen');
 {
   const { w, store } = await kiStart({
     igVerlauf: [
       // gleicher Text, aber VOR dem Entwurf geschrieben
       { id: 'h1', zeit: KI_ZEIT - 600000, fbid: '900000000000222', von: 'tzampasfood', text: KI_TEXT },
-      // danach, aber ganz anderer Inhalt
-      { id: 'h2', zeit: KI_ZEIT + 600000, fbid: '900000000000222', von: 'tzampasfood', text: 'Schönes Wochenende!' },
       // das Gegenüber zitiert den Text
       { id: 'h3', zeit: KI_ZEIT + 700000, fbid: '900000000000111', von: 'zzz.sammel', text: KI_TEXT },
     ],
@@ -5959,23 +5957,80 @@ gruppe('KI-Antwort: Klick auf „Senden" nimmt den Tag ebenfalls ab');
   pruefe('DELETE auf den Tag', tagWeg(aufrufe), '');
 }
 
-gruppe('KI-Antwort: wer etwas ganz anderes sendet, behält den Tag');
+// 10.7: jede gesendete Nachricht zählt, nicht nur der Entwurf.
+gruppe('KI-Antwort: wer etwas ganz anderes sendet, verliert den Tag auch (10.7)');
 {
-  const { doc, w, aufrufe } = await kiMitTag();
+  const { doc, w, aufrufe, store } = await kiMitTag();
   await kiEinfuegen(w, doc);
   doc.querySelector('div[role="textbox"]').textContent = 'Schönes Wochenende!';
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), '');
+  const e = Object.values(erledigt(store));
+  pruefe('Entwurf als gesendet vermerkt', e.length === 1 && e[0].art === 'gesendet', JSON.stringify(erledigt(store)));
+}
+
+gruppe('KI-Antwort: eigener Text ohne Einfügen nimmt den Tag ab (10.7)');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await warte(w, 3500);
+  doc.querySelector('div[role="textbox"]').textContent = 'Hi, kurze Frage zum Paket.';
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), '');
+  const n = aufrufe.filter((a) => a.methode === 'DELETE').length;
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('Kein zweites DELETE, wenn der Tag schon weg ist',
+    aufrufe.filter((a) => a.methode === 'DELETE').length === n, '');
+}
+
+gruppe('KI-Antwort: Enter mit leerem Feld lässt den Tag stehen');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await warte(w, 3500);
+  doc.querySelector('div[role="textbox"]').textContent = '   ';
   enter(w, doc);
   await warte(w, 600);
   pruefe('Kein DELETE', !tagWeg(aufrufe), '');
 }
 
-gruppe('KI-Antwort: Enter ohne vorheriges Einfügen lässt den Tag stehen');
+gruppe('KI-Antwort: ohne Tag am Task wird beim Senden nichts entfernt');
 {
-  const { doc, w, aufrufe } = await kiMitTag();
+  const { doc, w, aufrufe } = await kiStart();
   await warte(w, 3500);
-  doc.querySelector('div[role="textbox"]').textContent = KI_TEXT;
+  doc.querySelector('div[role="textbox"]').textContent = 'Hallo!';
   enter(w, doc);
   await warte(w, 600);
+  pruefe('Kein DELETE', !aufrufe.some((a) => a.methode === 'DELETE'), '');
+}
+
+gruppe('KI-Antwort: Rückfall — eigene Nachricht nach dem Entwurf im Verlauf nimmt den Tag ab (10.7)');
+{
+  const { w, aufrufe, store } = await kiStart({
+    tasks: [sammelTask({ tags: ['ki-entwurf'] })],
+    igVerlauf: [
+      { id: 'r1', zeit: KI_ZEIT - 500000, fbid: '900000000000111', von: 'zzz.sammel', text: 'Paket ist da!' },
+      // z. B. vom Handy gesendet, ganz eigener Text
+      { id: 'r2', zeit: KI_ZEIT + 600000, fbid: '900000000000222', von: 'tzampasfood', text: 'Schönes Wochenende!' },
+    ],
+  });
+  await warte(w, 5000);
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), JSON.stringify(aufrufe.filter((a) => a.methode === 'DELETE')));
+  const e = Object.values(erledigt(store));
+  pruefe('Entwurf als gesendet vermerkt', e.length === 1 && e[0].art === 'gesendet', JSON.stringify(erledigt(store)));
+}
+
+gruppe('KI-Antwort: Rückfall — nur fremde Nachrichten danach lassen den Tag stehen');
+{
+  const { w, aufrufe } = await kiStart({
+    tasks: [sammelTask({ tags: ['ki-entwurf'] })],
+    igVerlauf: [
+      { id: 'r3', zeit: KI_ZEIT - 600000, fbid: '900000000000222', von: 'tzampasfood', text: 'Vorher geschrieben' },
+      { id: 'r4', zeit: KI_ZEIT + 600000, fbid: '900000000000111', von: 'zzz.sammel', text: 'Danke!' },
+    ],
+  });
+  await warte(w, 5000);
   pruefe('Kein DELETE', !tagWeg(aufrufe), '');
 }
 

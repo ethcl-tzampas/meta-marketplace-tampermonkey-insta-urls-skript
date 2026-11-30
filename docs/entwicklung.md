@@ -1997,35 +1997,38 @@ nur lokal `ki:eingefuegt:v1`, und angezeigt wird „eingefügt …, noch nicht
 gesendet“.
 
 **Gesendet erkennen** (`kiGesendetPruefen()`, alle 3 s): Gelesen wird der
-sichtbare Verlauf (`igNachrichtenLesen()`). Kandidaten sind eigene
-Textnachrichten mit `zeit` **nach** dem Kommentar. Verglichen wird jede einzeln
-und ihre Folge zusammen, falls Josia geteilt hat. Das Maß ist der
-Dice-Koeffizient über die Wörter (`kiAehnlich()`). Klein- und Großschreibung,
-Satzzeichen und Emoji zählen nicht. Ab `KI_AEHNLICH` = 0,6 gilt der Entwurf als
-gesendet: `ki:erledigt:v1` = `gesendet`. Darunter bleibt er stehen. Nachrichten
-des Gegenübers und ältere eigene Nachrichten zählen nie. „Verwerfen“ setzt
-`verworfen`. Nach ClickUp wird in keinem der Fälle etwas geschrieben, bis
-auf den Tag aus dem nächsten Absatz.
+sichtbare Verlauf (`igNachrichtenLesen()`). Seit 10.7 genügt **eine eigene
+Nachricht** mit `zeit` **nach** dem Kommentar, gleich welchen Inhalts: Josia hat
+sich dann gekümmert, der Entwurf ist überholt (`ki:erledigt:v1` = `gesendet`).
+Bis 10.6 musste der Text dem Entwurf ähneln (Dice-Koeffizient ≥ 0,6); das ist
+mitsamt `kiAehnlich()` entfallen. Nachrichten des Gegenübers und ältere eigene
+Nachrichten zählen nie. „Verwerfen“ setzt `verworfen`. Nach ClickUp wird in
+keinem der Fälle etwas geschrieben, bis auf den Tag aus dem nächsten Absatz.
 
-**Tag `ki-entwurf` (10.6).** Die Nachfass-Sitzung setzt ihn beim Posten. Josia
-filtert in ClickUp danach. Am 30.11.2026 entschied er: Der Tag geht ab, wenn er
-einen eingefügten Entwurf **sendet**, nicht beim Einfügen und nicht erst beim
-nächsten Export.
-- `kiEinfuegung` merkt sich nach dem Klick auf den Entwurf Unterhaltung, Task
-  und Text.
+**Tag `ki-entwurf` (10.6, Regel seit 10.7).** Die Nachfass-Sitzung setzt ihn
+beim Posten. Josia filtert in ClickUp danach: die Liste der Kontakte, bei denen
+er noch etwas tun muss. Am 30.11.2026 entschied er: nicht beim Einfügen und nicht
+erst beim nächsten Export. 10.6 nahm den Tag nur ab, wenn ein über das Menü
+eingefügter Entwurf ähnlich gesendet wurde. Im Einsatz blieb er dadurch stehen,
+wenn Josia selbst etwas schrieb. Seit 10.7 gilt: **Jede Nachricht, die Josia in
+der Unterhaltung dieses Tasks abschickt, nimmt den Tag ab.**
 - Zwei Lauscher im Erfassungsmodus (capture) laufen, bevor Instagram das Feld
   leert: `keydown` Enter ohne Shift im `div[role="textbox"]` und ein Klick auf
   einen Knopf mit Namen bzw. aria-label „Send“/„Senden“. Beide rufen
   `kiSendenErkannt()`.
-- Dort gilt: dieselbe Unterhaltung, das Feld nicht leer und `kiAehnlich(Feld,
-  Entwurf)` ≥ `KI_SENDE_MINDEST` = 0,3. Die Schwelle ist bewusst niedrig, denn
-  wie stark Josia umschreibt, soll keine Rolle spielen. Nur „etwas ganz
-  anderes“ lässt den Tag stehen. Danach folgt
-  `cuTagSetzen(taskId, 'ki-entwurf', '', false)`, also DELETE.
+- Dort gilt nur: Das Feld ist nicht leer, eine Unterhaltung ist offen, ihr Task
+  ist eindeutig (`kiTaskJetzt()`, derselbe Weg wie beim Sammler) und trägt den
+  Tag. Dann folgt `cuTagSetzen(taskId, ki-entwurf, , false)`, also DELETE.
+  Der offene Entwurf wird zugleich als `gesendet` vermerkt.
+- **Rückfall:** `kiGesendetPruefen()` nimmt den Tag ebenfalls ab, wenn im
+  Verlauf eine eigene Nachricht nach dem neuesten Entwurf steht. Das greift nach
+  einem Neuladen, bei einer vom Handy gesendeten Nachricht oder wenn der Entwurf
+  hier schon erledigt war, der Tag aber noch dran ist.
+- Doppelte Anfragen verhindert `kiTagLaeuft`. Nach einem Fehler wartet
+  `kiTagFehler` fünf Minuten (`KI_TAG_PAUSE`), statt alle drei Sekunden neu zu
+  versuchen und zu melden.
 - „Verwerfen“ nimmt den Tag ebenfalls ab. Das ist Ermessen der Sammler-Sitzung:
   Die Liste soll sich leeren, und ein verworfener Entwurf ist nicht mehr offen.
-- Der Entwurf selbst verschwindet weiterhin erst über die Erkennung am Verlauf.
-  Tag und Entwurf sind zwei getrennte Zustände.
 - Das Abnehmen eines Tags ist kein Statuswechsel, deshalb greift die
   Endstatus-Schranke dafür nicht.
 

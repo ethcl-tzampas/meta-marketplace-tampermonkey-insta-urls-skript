@@ -1152,23 +1152,24 @@ Sekunden und fängt den Entwurf ab, der richtig klingt, aber falsch ist.
 | Abschicken | du drückst Enter, wie immer |
 | „Verwerfen“ | blendet den Entwurf in diesem Browser aus, in ClickUp bleibt er |
 
-**Wann er verschwindet:** erst, wenn du ihn wirklich abgeschickt hast. Das
-Skript erkennt das am Verlauf, sobald dort eine eigene Nachricht steht, die
-**nach** dem Entwurf geschrieben wurde und ihm entspricht oder nahekommt. Kleine
-Änderungen von dir sind also kein Problem. Einfügen allein lässt ihn stehen.
-Im Zweifel bleibt er stehen. Dann einfach „Verwerfen“.
+**Wann er verschwindet:** sobald du in der Unterhaltung etwas abgeschickt hast,
+seit 10.7 egal was: den Entwurf, eine Abwandlung oder einen ganz eigenen Text.
+Das Skript erkennt das beim Senden oder am Verlauf (eine eigene Nachricht
+**nach** dem Entwurf). Einfügen allein lässt ihn stehen.
 
 Der Entwurf erscheint in beiden Postfächern und **nicht** in der Notiz-Leiste.
 Je Person steht immer nur der neueste offene Entwurf da.
 
-**Tag `ki-entwurf` (seit 10.6).** Die Nachfass-Sitzung setzt beim Ablegen eines
-Entwurfs den Tag `ki-entwurf` am Task. In ClickUp lässt sich danach filtern:
-Das ist die Liste „Nachricht kontrollieren und senden“. Das Skript nimmt den
-Tag wieder ab,
-- sobald du einen eingefügten Entwurf **abschickst**, per Enter oder mit dem
-  Senden-Knopf. Wie stark du ihn vorher umgeschrieben hast, spielt keine
-  Rolle. Schickst du in der Unterhaltung etwas ganz anderes, bleibt der Tag.
-  Einfügen allein ändert nichts.
+**Tag `ki-entwurf` (seit 10.6, Regel seit 10.7).** Die Nachfass-Sitzung setzt
+beim Ablegen eines Entwurfs den Tag `ki-entwurf` am Task. In ClickUp lässt sich
+danach filtern: Das ist die Liste „Nachricht kontrollieren und senden“. Das
+Skript nimmt den Tag wieder ab,
+- sobald du in der Unterhaltung dieser Person **irgendeine Nachricht
+  abschickst**, per Enter oder mit dem Senden-Knopf. Ob das der Entwurf ist, eine
+  Abwandlung oder ein ganz eigener Text, spielt keine Rolle. Einfügen allein
+  ändert nichts.
+- wenn du die Unterhaltung öffnest und dort schon eine Nachricht von dir steht,
+  die nach dem Entwurf geschrieben wurde, etwa vom Handy aus.
 - bei „Verwerfen“, damit die Liste sich leert.
 
 Klappt das Entfernen nicht, etwa weil ClickUp nicht erreichbar ist, kommt

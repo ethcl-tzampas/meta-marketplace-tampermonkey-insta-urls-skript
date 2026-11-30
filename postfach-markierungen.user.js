@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.6
+// @version      10.7
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -509,7 +509,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.6';
+  const VERSION = '10.7';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -7965,37 +7965,46 @@
   // nicht. Gesendet wird nur von Josia.
   //
   // Josia am 30.11.2026: Einfuegen allein laesst den Entwurf stehen; er
-  // verschwindet erst, wenn die Nachricht wirklich abgeschickt ist. Erkannt
-  // wird das am Verlauf: eine eigene Nachricht, *nach* dem Entwurf
-  // geschrieben, deren Text dem Entwurf entspricht oder nahekommt (Josia passt
-  // ihn vielleicht noch an). Im Zweifel bleibt er stehen. „Verwerfen" blendet
-  // ihn lokal aus. Beides steht nur im GM-Speicher, in ClickUp wird nichts
-  // geschrieben.
+  // verschwindet erst, wenn eine Nachricht wirklich abgeschickt ist. Seit
+  // 10.7 zaehlt jede eigene Nachricht in der Unterhaltung, nicht nur eine dem
+  // Entwurf aehnliche — erkannt beim Senden selbst oder am Verlauf (eigene
+  // Nachricht *nach* dem Entwurf). „Verwerfen" blendet ihn lokal aus. Der
+  // Vermerk steht im GM-Speicher; in ClickUp geht nur der Tag „ki-entwurf" ab.
   //
   // Nicht in der Notiz-Leiste — dort wird er herausgefiltert.
   const KI_KOPF = /^KI-Antwort\b/;
   const KI_ERLEDIGT = 'ki:erledigt:v1';     // { [kommentarId]: { art, wann } }
   const KI_EINGEFUEGT = 'ki:eingefuegt:v1'; // { [kommentarId]: wann }
   const KI_FRISCH = 60000;                  // so lange gilt ein geladener Stand
-  const KI_AEHNLICH = 0.6;                  // ab hier gilt „das ist der Entwurf"
 
   const istKiKommentar = (k) => KI_KOPF.test(String((k && k.text) || '').trim());
 
-  // Der Tag „ki-entwurf" (10.6). Die Nachfass-Sitzung setzt ihn beim Posten
-  // eines Entwurfs; Josia filtert in ClickUp danach („Nachricht kontrollieren
-  // und senden"). Das Skript nimmt ihn wieder ab, sobald Josia einen
-  // eingefuegten Entwurf *abschickt* — nicht beim Einfuegen, nicht beim
-  // naechsten Export (beides von ihm abgelehnt, 30.11.2026). Ausserdem beim
-  // Verwerfen, damit die Liste sich leert.
+  // Der Tag „ki-entwurf" (10.6/10.7). Die Nachfass-Sitzung setzt ihn beim
+  // Posten eines Entwurfs; Josia filtert in ClickUp danach („Nachricht
+  // kontrollieren und senden"). Das Skript nimmt ihn ab, sobald Josia in der
+  // Unterhaltung dieses Tasks *irgendeine* Nachricht abschickt — ob den
+  // Entwurf, eine Abwandlung oder einen eigenen Text (10.7; 10.6 verlangte
+  // noch einen eingefuegten, aehnlichen Text und liess eigene Texte stehen).
+  // Nicht beim Einfuegen allein, nicht beim naechsten Export (beides von ihm
+  // abgelehnt, 30.11.2026). Ausserdem beim Verwerfen.
+  //
+  // Zwei Wege: beim Senden selbst (Enter / „Senden") und als Rueckfall beim
+  // Oeffnen der Unterhaltung, wenn im Verlauf eine eigene Nachricht *nach*
+  // dem Entwurf steht — etwa nach einem Neuladen oder vom Handy gesendet.
   const KI_TAG = 'ki-entwurf';
-  // Ab hier gilt der Feldinhalt beim Senden noch als „der Entwurf". Bewusst
-  // niedrig: wie stark Josia umschreibt, soll keine Rolle spielen. Nur eine
-  // ganz andere Nachricht laesst den Tag stehen.
-  const KI_SENDE_MINDEST = 0.3;
   let kiEinfuegung = null;   // { tid, taskId, id, text } — zuletzt eingefuegt
+  const kiTagLaeuft = new Set();
+
+  const kiHatTag = (task) => !!task && (task.tags || []).includes(KI_TAG);
+
+  // Nach einem Fehler nicht alle drei Sekunden neu versuchen (und melden).
+  const kiTagFehler = new Map();   // taskId -> Zeitpunkt des Fehlers
+  const KI_TAG_PAUSE = 300000;
 
   function kiTagAbnehmen(taskId, warum) {
-    if (!taskId) return;
+    if (!taskId || kiTagLaeuft.has(taskId)) return;
+    if (Date.now() - (kiTagFehler.get(taskId) || 0) < KI_TAG_PAUSE) return;
+    kiTagLaeuft.add(taskId);
     cuTagSetzen(taskId, KI_TAG, '', false)
       .then(() => {
         for (const t of alleTasks()) {
@@ -8003,22 +8012,31 @@
         }
         toast('Tag „' + KI_TAG + '" entfernt (' + warum + ').');
       })
-      .catch((e) => toast('Tag „' + KI_TAG + '" konnte nicht entfernt werden: ' + e.message));
+      .catch((e) => {
+        kiTagFehler.set(taskId, Date.now());
+        toast('Tag „' + KI_TAG + '" konnte nicht entfernt werden: ' + e.message);
+      })
+      .finally(() => kiTagLaeuft.delete(taskId));
   }
 
   // Wird beim Druecken von Enter im Nachrichtenfeld oder beim Klick auf
-  // „Senden" aufgerufen — *bevor* Instagram das Feld leert.
+  // „Senden" aufgerufen — *bevor* Instagram das Feld leert. Was im Feld
+  // steht, spielt keine Rolle, nur dass etwas drinsteht.
   function kiSendenErkannt() {
-    const e = kiEinfuegung;
-    if (!e) return;
-    const m = IG_OFFEN.exec(location.pathname);
-    if (!m || m[2] !== e.tid) { kiEinfuegung = null; return; }
     const feld = vlFeld();
     const text = feld ? String(feld.innerText || feld.textContent || '') : '';
     if (!text.trim()) return;
-    if (kiAehnlich(text, e.text) < KI_SENDE_MINDEST) return;
+    const m = IG_OFFEN.exec(location.pathname);
+    const e = kiEinfuegung;
     kiEinfuegung = null;
-    kiTagAbnehmen(e.taskId, 'KI-Antwort gesendet');
+    if (!m) return;
+    const task = kiTaskJetzt();
+    if (!task) return;
+    // Der offene Entwurf ist damit erledigt — er steht nicht mehr unter Vorlagen.
+    const d = kiOffen(task.taskId);
+    if (d) kiErledigen(d.id, 'gesendet');
+    else if (e && e.tid === m[2] && e.taskId === task.taskId) kiErledigen(e.id, 'gesendet');
+    if (kiHatTag(task)) kiTagAbnehmen(task.taskId, 'Nachricht gesendet');
   }
 
   document.addEventListener('keydown', (ev) => {
@@ -8091,50 +8109,31 @@
     return f && f.task && !f.task.leiche ? f.task : null;
   }
 
-  // Aehnlichkeit zweier Texte ueber ihre Woerter (Dice-Koeffizient).
-  // Gross/klein, Satzzeichen und Emoji zaehlen nicht.
-  function kiWoerter(t) {
-    return String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
-      .replace(/[^a-z0-9ß]+/g, ' ').trim().split(' ').filter(Boolean);
-  }
-  function kiAehnlich(a, b) {
-    const x = kiWoerter(a);
-    const y = kiWoerter(b);
-    if (!x.length || !y.length) return 0;
-    const zahl = new Map();
-    for (const w of x) zahl.set(w, (zahl.get(w) || 0) + 1);
-    let gemeinsam = 0;
-    for (const w of y) {
-      const n = zahl.get(w) || 0;
-      if (n > 0) { gemeinsam += 1; zahl.set(w, n - 1); }
-    }
-    return (2 * gemeinsam) / (x.length + y.length);
-  }
-
-  // Ist der Entwurf abgeschickt? Gelesen wird der sichtbare Verlauf, genau wie
-  // beim Sammler. Verglichen wird jede eigene Nachricht nach dem Entwurf —
-  // einzeln und die zusammenhaengende Folge, falls Josia ihn in zwei
-  // Nachrichten geteilt hat.
+  // Ist seit dem Entwurf etwas abgeschickt worden? Gelesen wird der sichtbare
+  // Verlauf, genau wie beim Sammler. Seit 10.7 zaehlt jede eigene Nachricht
+  // nach dem Entwurf, egal mit welchem Inhalt: Josia hat sich dann gekuemmert,
+  // der Entwurf ist ueberholt und der Tag geht ab.
   function kiGesendetPruefen() {
     const task = kiTaskJetzt();
     if (!task) return;
     kiLaden(task.taskId);
     const d = kiOffen(task.taskId);
-    if (!d) return;
+    // Auch ohne offenen Entwurf (hier schon erledigt), wenn der Tag noch dran
+    // ist: dann zaehlt der neueste Entwurf zum Task.
+    const c = kiCache[task.taskId];
+    const bezug = d || (kiHatTag(task) && c && c.entwuerfe[0]) || null;
+    if (!bezug) return;
     const selbst = eigenerHandle().toLowerCase();
     const selbstFbid = String(GM_getValue(IG_SELBST_FBID, '') || '');
     const eigene = igNachrichtenLesen()
-      .filter((n) => n.zeit > d.wann && n.art === 'text' && n.text
-        && ((n.von && selbst && n.von === selbst) || (!n.von && selbstFbid && n.fbid === selbstFbid)))
-      .sort((a, b) => a.zeit - b.zeit);
+      .filter((n) => n.zeit > bezug.wann
+        && ((n.von && selbst && n.von === selbst) || (!n.von && selbstFbid && n.fbid === selbstFbid)));
     if (!eigene.length) return;
-    let bester = 0;
-    for (const n of eigene) bester = Math.max(bester, kiAehnlich(n.text, d.text));
-    bester = Math.max(bester, kiAehnlich(eigene.map((n) => n.text).join('\n'), d.text));
-    if (bester >= KI_AEHNLICH) {
+    if (d) {
       kiErledigen(d.id, 'gesendet');
-      toast('KI-Antwort als gesendet erkannt — sie steht nicht mehr unter Vorlagen.');
+      toast('Seit der KI-Antwort hast du geschrieben — sie steht nicht mehr unter Vorlagen.');
     }
+    if (kiHatTag(task)) kiTagAbnehmen(task.taskId, 'Nachricht gesendet');
   }
 
   // Der Eintrag ganz oben im Vorlagen-Menue.
