@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.1
+// @version      10.2
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -489,7 +489,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.1';
+  const VERSION = '10.2';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -3916,6 +3916,10 @@
       // Fuer den Nachfass-Sammler: der Stand *vor* dem Oeffnen. Die offene
       // Zeile wird ausgelassen, sie ist ab dem Klick ohnehin gelesen.
       if (tid !== ((IG_OFFEN.exec(location.pathname) || [])[2] || '')) igLesestand.set(tid, ungelesen);
+      // Und die Benutzer-ID je Unterhaltung, auch fuer die offene: daran
+      // findet der Sammler den Task, wenn die Unterhaltung (noch) nicht am
+      // Task haengt — siehe sammlerTask().
+      if (t.userID) igNutzer.set(tid, t.userID);
       const zeit = teile.map(igZeitpunkt).find((z) => z) || 0;
       out.push([el, {
         threadID: tid,
@@ -3984,6 +3988,36 @@
   // in igRows() gefuellt — nur fuer Zeilen, die gerade *nicht* offen sind,
   // sonst saehe man nach dem Oeffnen nur noch „gelesen".
   const igLesestand = new Map();
+  // Benutzer-ID je Thread-Kennung, aus den Listenzeilen.
+  const igNutzer = new Map();
+
+  // Der Task zur offenen Unterhaltung.
+  //
+  // Bis 10.1 nur ueber cuTasks[tid]. Das traf im normalen Postfach nicht:
+  // Partner-Unterhaltung und normale DM derselben Person sind verschiedene
+  // Threads mit verschiedenen Kennungen (am 30.11.2026 an der echten Liste
+  // nachgemessen: dieselbe Benutzer-ID, zwei Kennungen), und am Task steht
+  // oft nur die Partner-Kennung. Das Anhaengen der zweiten Kennung laeuft
+  // ueber die Warteschlange und kommt spaet oder — wenn die Zeile nie in der
+  // Liste stand — gar nicht. Deshalb hier dieselben Schluessel wie beim
+  // Verbinden: erst die Kennung, dann die Benutzer-ID (stabil und in beiden
+  // Postfaechern gleich), zuletzt der aus der Karte gelesene Handle, aber nur
+  // bei genau einem Treffer.
+  function sammlerTask(tid) {
+    const direkt = cuTasks[tid];
+    if (direkt && !direkt.leiche) return { task: direkt, ueber: 'kennung' };
+    const uid = igNutzer.get(tid);
+    const perNutzer = uid && cuNutzer[uid];
+    if (perNutzer && !perNutzer.leiche) return { task: perNutzer, ueber: 'nutzer' };
+    const h = handleVon(tid);
+    const handle = String((h && h.quelle === 'karte' && h.handle) || '').toLowerCase();
+    if (handle) {
+      const treffer = alleTasks().filter((x) => !x.leiche
+        && String(handleVonTask(x) || '').toLowerCase() === handle);
+      if (treffer.length === 1) return { task: treffer[0], ueber: 'handle' };
+    }
+    return direkt ? { task: direkt, ueber: 'kennung' } : null;
+  }
 
   function korbLaden() {
     const k = GM_getValue(KORB, null);
@@ -4100,7 +4134,8 @@
       sammlerNachprobe = setTimeout(sammlerTakt, SAMMLER_NACHPROBE);
       return;
     }
-    const task = cuTasks[tid];
+    const fund = sammlerTask(tid);
+    const task = fund && fund.task;
     if (!nachfassKandidat(task)) return;
     const gelesen = igNachrichtenLesen();
     if (!gelesen.length) return;
@@ -4135,6 +4170,7 @@
       nachrichten: {},
     };
     u.taskId = task.taskId;
+    u.zuordnung = fund.ueber;
     u.handle = zielHandle;
     u.status = task.status;
     u.due = task.due;
@@ -4181,6 +4217,8 @@
       tid: u.tid,
       postfach: u.postfach,
       taskId: u.taskId,
+      // kennung | nutzer | handle — woran der Task gefunden wurde.
+      zuordnung: u.zuordnung || 'kennung',
       handle: u.handle,
       status: u.status,
       frist: u.due,

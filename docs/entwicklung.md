@@ -2129,6 +2129,24 @@ Unterhaltung, nur Struktur, keine Inhalte notiert:
   jedem `korbLaden()`. Export und „Korb leeren“ setzen den Korb auf leer.
   Briefing 8.6: kein Schattenarchiv.
 
+**Welcher Task (10.2, `sammlerTask()`):** In 10.1 nur `cuTasks[tid]`. Das
+traf im normalen Postfach nicht. Am 30.11.2026 rein an den Listenzeilen
+nachgemessen, ohne eine Unterhaltung zu öffnen: Dieselbe Person stand in beiden
+Listen mit **gleicher Benutzer-ID und zwei verschiedenen Kennungen**. Am Task
+steht oft nur die Partner-Kennung. Das Anhängen der zweiten
+(`verbinden-handle` über `cuNutzer`) läuft über die Warteschlange und kommt
+spät oder nie, wenn die Zeile nicht in der Liste stand. Reihenfolge jetzt:
+
+1. `cuTasks[tid]`, also die Kennung,
+2. `cuNutzer[igNutzer.get(tid)]`, die Benutzer-ID aus der Listenzeile
+   (`igRows()` füllt `igNutzer`, auch für die offene Zeile),
+3. der aus der Karte gelesene Handle (`handleVon(tid)`, Quelle `karte`), nur
+   bei genau einem Task mit diesem Handle.
+
+Karteileichen zählen auf keinem Weg. Der Weg steht im Korb als `zuordnung`
+(`kennung` | `nutzer` | `handle`). Beide Unterhaltungen einer Person können als
+zwei Einträge mit derselben `taskId` im Korb liegen.
+
 **Lesestand vor dem Öffnen:** `igRows()` legt den Ungelesen-Stand jeder Zeile
 in `igLesestand` ab, ausgenommen die gerade offene. Sonst stünde dort nach dem
 Klick immer „gelesen“. Wird eine Unterhaltung über einen Link geöffnet, ohne
@@ -2142,7 +2160,8 @@ unbekannt.
   "format": "nachfass-korb", "formatVersion": 1, "skript": "10.1",
   "exportiert": "<ISO>", "eigenesKonto": "<handle>",
   "unterhaltungen": [{
-    "tid": "…", "postfach": "normal|partner", "taskId": "…", "handle": "…",
+    "tid": "…", "postfach": "normal|partner", "taskId": "…",
+    "zuordnung": "kennung|nutzer|handle", "handle": "…",
     "status": "…", "frist": "YYYY-MM-DD", "warUngelesen": true,
     "erfasst": "<ISO>",
     "nachrichten": [{ "id": "…", "zeit": "<ISO>", "von": "ich|gegenueber|?",

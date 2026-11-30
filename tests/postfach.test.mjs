@@ -5497,6 +5497,60 @@ gruppe('Sammler: Export als Datei, danach ist der Korb leer');
   pruefe('Der Korb ist danach leer', Object.keys(korbVon(store)).length === 0, JSON.stringify(korbVon(store)).slice(0, 120));
 }
 
+// 10.2: Partner-Unterhaltung und normale DM derselben Person haben
+// verschiedene Kennungen (am 30.11.2026 an der echten Liste gemessen: gleiche
+// Benutzer-ID, zwei Kennungen). Am Task steht oft nur die Partner-Kennung.
+// Bis 10.1 fand der Sammler den Task im normalen Postfach deshalb nicht.
+const SAMMEL_DM = '900000000003322';
+const SAMMEL_NUTZER = '900000000077';
+gruppe('Sammler: findet den Task im normalen Postfach über die Benutzer-ID');
+{
+  const { w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    // Das Anhaengen der zweiten Kennung schlaegt hier fehl — so wie im
+    // Browser, wenn die Warteschlange noch nicht dran war. Sonst fände der
+    // Sammler den Task über die Kennung, und der neue Weg bliebe ungeprüft.
+    fehler: (m) => (m === 'PUT' ? 'netz' : null),
+    ig: [{ id: SAMMEL_DM, titel: 'Sammel', vorschau: 'a', zeit: '20w', nutzer: SAMMEL_NUTZER, postfach: 'normal' }],
+    igOffen: { tid: SAMMEL_DM, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    // Am Task nur die Partner-Kennung, dazu die Benutzer-ID.
+    tasks: [sammelTask({ beschreibung: 'x\nigfu-ig: ' + SAMMEL_TID + '\nigfu-handle: zzz.sammel\nigfu-iguser: ' + SAMMEL_NUTZER })],
+  });
+  await warte(w, 4600);
+  const u = korbVon(store)[SAMMEL_DM];
+  pruefe('Die normale DM landet im Korb', !!u, JSON.stringify(korbVon(store)).slice(0, 160));
+  pruefe('Am richtigen Task', u && u.taskId === 's1', JSON.stringify(u && u.taskId));
+  pruefe('Mit vermerktem Weg der Zuordnung', u && u.zuordnung === 'nutzer', JSON.stringify(u && u.zuordnung));
+}
+
+gruppe('Sammler: ohne passende Benutzer-ID bleibt die normale DM unberührt');
+{
+  const { w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [{ id: SAMMEL_DM, titel: 'Sammel', vorschau: 'a', zeit: '20w', nutzer: '900000000088', postfach: 'normal' }],
+    igOffen: { tid: SAMMEL_DM, handle: 'zzz.anders', titel: 'Anders' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask({ beschreibung: 'x\nigfu-ig: ' + SAMMEL_TID + '\nigfu-handle: zzz.sammel\nigfu-iguser: ' + SAMMEL_NUTZER })],
+  });
+  await warte(w, 4600);
+  pruefe('Nichts gesammelt', !korbVon(store)[SAMMEL_DM], JSON.stringify(korbVon(store)).slice(0, 160));
+}
+
+gruppe('Sammler: eine Karteileiche mit derselben Benutzer-ID zählt nicht');
+{
+  const { w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [{ id: SAMMEL_DM, titel: 'Sammel', vorschau: 'a', zeit: '20w', nutzer: SAMMEL_NUTZER, postfach: 'normal' }],
+    igOffen: { tid: SAMMEL_DM, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask({ tags: ['karteileiche'],
+      beschreibung: 'x\nigfu-ig: ' + SAMMEL_TID + '\nigfu-handle: zzz.sammel\nigfu-iguser: ' + SAMMEL_NUTZER })],
+  });
+  await warte(w, 4600);
+  pruefe('Nichts gesammelt', !korbVon(store)[SAMMEL_DM], JSON.stringify(korbVon(store)).slice(0, 160));
+}
+
 gruppe('Sammler: der Korb verfällt nach sieben Tagen');
 {
   const alt = { unterhaltungen: { '900000000003399': {

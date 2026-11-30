@@ -645,6 +645,12 @@ Log-Eintrag am Task und, wo es passt, einen Entwurf. Gesendet wird nie etwas.
 
 Alle anderen Unterhaltungen bleiben unberührt.
 
+**Beide Postfächer.** Der Sammler arbeitet im Partner-Postfach und im normalen
+Postfach. Dieselbe Person hat dort zwei verschiedene Unterhaltungen, und am
+Task hängt oft nur eine davon. Seit **10.2** findet der Sammler den Task
+trotzdem: über die Benutzer-ID der Person, und wenn die fehlt, über den Handle.
+In 10.1 kam im normalen Postfach deshalb keine Meldung.
+
 **So gehst du vor:**
 
 1. Öffne die fälligen Unterhaltungen nacheinander, so wie du sie sonst auch
