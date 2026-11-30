@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.2
+// @version      10.3
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -479,6 +479,14 @@
       opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .15s, transform .15s;
     }
     #igfu-toast.show { opacity: 1; transform: none; }
+    /* Der Nachfass-Lauf (10.3): sichtbar, solange er laeuft, mit Stopp. */
+    .igfu-lauf {
+      position: fixed; left: 88px; bottom: 96px; z-index: 2147483001;
+      display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px;
+      background: #1c2b33; color: #fff; font-size: 13px;
+    }
+    .igfu-lauf[hidden] { display: none; }
+    .igfu-lauf .igfu-link { color: #fff; text-decoration: underline; }
 
     @media (prefers-reduced-motion: reduce) {
       .igfu-tag, #igfu-toast { transition: none; }
@@ -489,7 +497,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.2';
+  const VERSION = '10.3';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -733,6 +741,11 @@
           try { k = a.responseText ? JSON.parse(a.responseText) : {}; } catch (e) { k = null; }
           if (k && k.error && k.error.message) grund = ' (' + k.error.message + ')';
           if (a.status === 401 || a.status === 403) return fehler('Meta lehnt den Token ab.', 'blockierend');
+          // Ein abgelaufener oder ungueltiger Token kommt bei Meta meist als
+          // 400 mit Fehlercode 190, nicht als 401. Er ist genauso blockierend.
+          if (k && k.error && Number(k.error.code) === 190) {
+            return fehler('Meta-Token ungültig oder abgelaufen.', 'blockierend');
+          }
           if (a.status === 429) return fehler('Meta-Limit erreicht.', 'wiederholbar');
           if (a.status >= 500) return fehler('Meta antwortet gerade nicht.', 'wiederholbar');
           if (a.status < 200 || a.status >= 300) return fehler('Meta meldet Fehler ' + a.status + '.');
@@ -4217,7 +4230,9 @@
       tid: u.tid,
       postfach: u.postfach,
       taskId: u.taskId,
-      // kennung | nutzer | handle — woran der Task gefunden wurde.
+      // true: Meta gab nur die 20 juengsten heraus, der Verlauf ist laenger.
+      abgeschnitten: !!u.abgeschnitten,
+      // kennung | nutzer | handle | api — woran der Task gefunden wurde.
       zuordnung: u.zuordnung || 'kennung',
       handle: u.handle,
       status: u.status,
@@ -4272,6 +4287,320 @@
     korbSpeichern({});
     sammlerGemeldet.clear();
     toast('Sammler-Korb geleert.');
+  }
+
+
+  // ======================= Verlaeufe holen ohne Klicken (10.3) ==============
+  //
+  // Josia am 30.11.2026: die Unterhaltungen nicht von Hand durchklicken.
+  // Zwei Wege, in dieser Reihenfolge:
+  //
+  //   1. Meta-API, nur lesend. Normales Postfach ueber die Conversations API,
+  //      Partner-Postfach ueber `folder=partnership` (braucht
+  //      instagram_creator_marketplace_messaging; fehlt sie, ist dieser Ordner
+  //      „nicht verfuegbar", kein Abbruch). Hoechstens die 20 juengsten
+  //      Nachrichten je Unterhaltung — mehr gibt Meta nicht heraus.
+  //   2. Tab-Lauf als Rueckfall fuer alles, was nicht ueber die API kam: das
+  //      Skript oeffnet die Unterhaltungen nacheinander in diesem Tab, der
+  //      Sammler liest wie beim Klicken mit. Feste Pause zwischen zwei
+  //      Unterhaltungen, keine Zufallszeiten, keine Tricks gegen Metas
+  //      Erkennung, jederzeit abbrechbar. Jede geoeffnete Unterhaltung gilt
+  //      danach als gelesen — deshalb fragt der Knopf vorher nach.
+  //
+  // Ohne Token, mit abgelaufenem oder ungueltigem Token geht alles in den
+  // Tab-Lauf; der Grund steht in der Meldung und in der Standzeile.
+  //
+  // Zugeordnet wird ueber den Handle: participants.username gegen den Handle
+  // am Task. Die API-Kennungen sind andere als die im Postfach.
+  const META_PAUSE = 600;              // Meta: hoechstens 2 Abrufe/s je Seite
+  const META_MAX_NACHRICHTEN = 20;
+  const META_STATUS = 'meta:status:v1';
+  const LAUF = 'nachfass:lauf:v1';
+  const LAUF_PAUSE = 6000;             // Abstand zwischen zwei Unterhaltungen
+  const LAUF_WARTEN_MAX = 20000;       // so lange darf der Sammler je Seite brauchen
+
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function metaStatusSetzen(ok, grund, partner) {
+    GM_setValue(META_STATUS, { ok: !!ok, grund: String(grund || ''), partner: partner || '', stand: Date.now() });
+  }
+  function metaStatusText() {
+    const s = GM_getValue(META_STATUS, null);
+    if (!s || !s.stand) return 'Meta-Token noch nicht geprüft.';
+    if (!s.ok) return 'Meta-Token funktioniert nicht (' + datumKurz(s.stand) + '): ' + s.grund;
+    return 'Meta-Token funktioniert (' + datumKurz(s.stand) + ')'
+      + (s.partner ? ', Partner-Postfach über die API: ' + s.partner : '') + '.';
+  }
+
+  async function metaOrdnerUnterhaltungen(ordner) {
+    const raus = [];
+    let pfad = '/' + encodeURIComponent(metaSeite()) + '/conversations?platform=instagram'
+      + (ordner ? '&folder=' + encodeURIComponent(ordner) : '')
+      + '&fields=participants,updated_time&limit=50';
+    for (let runde = 0; runde < 20; runde++) {
+      const d = await metaRequest(pfad);
+      for (const u of d.data || []) raus.push(u);
+      const weiter = d.paging && d.paging.next;
+      if (!weiter || !(d.data || []).length) break;
+      pfad = weiter;
+      await pause(META_PAUSE);
+    }
+    return raus;
+  }
+
+  // Art einer Nachricht aus der API. Text hat Vorrang; Anhaenge nur als Art.
+  function metaArt(n) {
+    if (n.message) return 'text';
+    const a = ((n.attachments && n.attachments.data) || [])[0] || {};
+    const typ = String(a.mime_type || a.type || '');
+    if (/audio/i.test(typ)) return 'sprachnachricht';
+    if (/video/i.test(typ) || a.video_data) return 'video';
+    if (/image/i.test(typ) || a.image_data) return 'bild';
+    if (n.shares || n.story) return 'geteilt';
+    return 'anhang';
+  }
+
+  // Die Kandidaten fuer einen Lauf: dieselbe Schranke wie beim Mitlesen.
+  const laufKandidaten = () => alleTasks().filter((t) => nachfassKandidat(t));
+
+  // Holt, was ueber die API kommt, und gibt die Tasks zurueck, die nicht
+  // kamen. Wirft nie: jeder Fehler heisst nur „alles in den Rueckfall".
+  async function verlaeufeUeberMeta(kandidaten, sag) {
+    const ergebnis = { geholt: 0, nachrichten: 0, abgeschnitten: 0, rest: kandidaten.slice(), grund: '' };
+    if (!metaToken()) { ergebnis.grund = 'kein Meta-Token'; return ergebnis; }
+    if (!metaSeite()) {
+      ergebnis.grund = 'Seiten-ID unbekannt (einmal das Postfach in der Business Suite öffnen)';
+      return ergebnis;
+    }
+    const nachHandle = new Map();
+    for (const t of kandidaten) {
+      const h = String(handleVonTask(t) || '').toLowerCase();
+      if (h) nachHandle.set(h, t);
+    }
+    const selbst = eigenerHandle().toLowerCase();
+    const gefunden = new Map();   // taskId -> [{ ordner, id, gegenueber }]
+    let partner = '';
+    for (const ordner of ['', 'partnership']) {
+      sag('Frage Meta ab: ' + (ordner ? 'Partner-Postfach' : 'normales Postfach') + ' …');
+      let liste;
+      try {
+        liste = await metaOrdnerUnterhaltungen(ordner);
+      } catch (e) {
+        if (!ordner) {
+          // Ohne den normalen Ordner ist der Token selbst das Problem.
+          metaStatusSetzen(false, e.message);
+          ergebnis.grund = e.message;
+          return ergebnis;
+        }
+        partner = 'nicht verfügbar' + (e.message ? ' — ' + e.message : '');
+        continue;
+      }
+      if (ordner) partner = 'verfügbar';
+      for (const u of liste) {
+        for (const p of (u.participants && u.participants.data) || []) {
+          const h = String((p && p.username) || '').toLowerCase();
+          if (!h || h === selbst || String(p.id || '') === metaSeite()) continue;
+          const t = nachHandle.get(h);
+          if (!t) continue;
+          const alt = gefunden.get(t.taskId) || [];
+          alt.push({ ordner: ordner ? 'partner' : 'normal', id: String(u.id), gegenueber: String(p.id || '') });
+          gefunden.set(t.taskId, alt);
+        }
+      }
+      await pause(META_PAUSE);
+    }
+    metaStatusSetzen(true, '', partner);
+
+    const korb = korbLaden();
+    const rest = [];
+    for (const t of kandidaten) {
+      const funde = gefunden.get(t.taskId) || [];
+      let geklappt = false;
+      for (const f of funde) {
+        sag('Hole Verlauf ' + (ergebnis.geholt + 1) + ' über Meta …');
+        let d;
+        try {
+          d = await metaRequest('/' + encodeURIComponent(f.id) + '/messages?fields='
+            + 'id,created_time,from,message,attachments,shares,story&limit=' + META_MAX_NACHRICHTEN);
+        } catch (e) {
+          await pause(META_PAUSE);
+          continue;
+        }
+        await pause(META_PAUSE);
+        const schluessel = 'api:' + f.ordner + ':' + f.id;
+        const u = korb[schluessel] || { tid: schluessel, erfasst: Date.now(), warUngelesen: null, nachrichten: {} };
+        Object.assign(u, {
+          taskId: t.taskId, zuordnung: 'api', handle: String(handleVonTask(t)).toLowerCase(),
+          status: t.status, due: t.due, postfach: f.ordner, aktualisiert: Date.now(),
+        });
+        const daten = (d && d.data) || [];
+        // Mehr als 20 gibt Meta nicht heraus. Steht danach noch eine Seite an,
+        // ist der Verlauf laenger — das muss die Nachfass-Sitzung wissen.
+        u.abgeschnitten = !!(d && d.paging && d.paging.next) || daten.length >= META_MAX_NACHRICHTEN;
+        if (u.abgeschnitten) ergebnis.abgeschnitten += 1;
+        for (const n of daten) {
+          const von = n.from || {};
+          const vonHandle = String(von.username || '').toLowerCase();
+          let richtung = '?';
+          if (f.gegenueber && String(von.id || '') === f.gegenueber) richtung = 'gegenueber';
+          else if (vonHandle && vonHandle === u.handle) richtung = 'gegenueber';
+          else if (vonHandle && selbst && vonHandle === selbst) richtung = 'ich';
+          else if (von.id && f.gegenueber) richtung = 'ich';
+          const zeit = Date.parse(n.created_time || '');
+          u.nachrichten[String(n.id)] = { zeit: isNaN(zeit) ? 0 : zeit, von: richtung, art: metaArt(n),
+            text: sammelText(n.message || '') };
+        }
+        korb[schluessel] = u;
+        ergebnis.geholt += 1;
+        ergebnis.nachrichten += daten.length;
+        geklappt = true;
+      }
+      if (!geklappt) rest.push(t);
+    }
+    korbSpeichern(korb);
+    ergebnis.rest = rest;
+    ergebnis.partner = partner;
+    return ergebnis;
+  }
+
+  // ---------- Der Tab-Lauf ----------
+  // Der Zustand liegt im GM-Speicher, denn jede Unterhaltung ist ein neuer
+  // Seitenaufruf und das Skript startet dabei neu.
+  const laufStand = () => GM_getValue(LAUF, null);
+  const laufSpeichern = (l) => GM_setValue(LAUF, l);
+  const seiteGeladen = Date.now();
+
+  // Ziele: jede Instagram-Kennung am Task. Partner-Unterhaltungen lassen sich
+  // auch unter der normalen Adressform oeffnen (Abschnitt 3b).
+  function laufZiele(tasks) {
+    const ziele = [];
+    const ohne = [];
+    for (const t of tasks) {
+      const tids = (t.tidsIG && t.tidsIG.length) ? t.tidsIG : [];
+      if (!tids.length) { ohne.push(t.taskId); continue; }
+      for (const tid of tids) ziele.push({ tid, taskId: t.taskId });
+    }
+    return { ziele, ohne };
+  }
+
+  // Waehrend eine Navigation unterwegs ist, steht noch die alte Adresse in der
+  // Zeile. Ohne diese Sperre hielte laufTakt() das fuer „Josia hat woanders
+  // hingeklickt" und braeche den Lauf ab.
+  let laufUnterwegs = false;
+  function laufGeheZu(tid) {
+    laufUnterwegs = true;
+    location.assign('/direct/t/' + tid + '/');
+  }
+
+  function laufStarten(ziele, ohne) {
+    if (!ziele.length) return false;
+    laufSpeichern({ aktiv: true, ziele, i: 0, start: Date.now(), ohne: ohne.length, gesammelt: 0, leer: 0 });
+    laufGeheZu(ziele[0].tid);
+    return true;
+  }
+
+  function laufAbbrechen(text) {
+    const l = laufStand();
+    if (l) { l.aktiv = false; laufSpeichern(l); }
+    laufAnzeigeSetzen();
+    toast(text || 'Nachfass-Lauf abgebrochen.');
+  }
+
+  let laufWeiter = null;
+  function laufTakt() {
+    const l = laufStand();
+    laufAnzeigeSetzen();
+    // Waehrend der Pause zur naechsten Unterhaltung steht noch die alte
+    // Seite da, der Zeiger aber schon auf der neuen. Ohne diese Zeile hielt
+    // der Lauf das fuer „woanders hingeklickt" und brach ab (im Pruefstand
+    // aufgefallen, 10.3).
+    if (!l || !l.aktiv || !isIG() || laufUnterwegs || laufWeiter) return;
+    const ziel = l.ziele[l.i];
+    if (!ziel) { laufAbbrechen('Nachfass-Lauf beendet.'); return; }
+    const m = IG_OFFEN.exec(location.pathname);
+    if (!m || m[2] !== ziel.tid) {
+      // Nicht auf dem erwarteten Ziel — etwa weil Josia woanders hingeklickt
+      // hat. Dann haelt der Lauf an, statt ihn zurueckzuzerren.
+      laufAbbrechen('Nachfass-Lauf angehalten — die Seite zeigt eine andere Unterhaltung.');
+      return;
+    }
+    const u = korbLaden()[ziel.tid];
+    const fertig = u && u.aktualisiert >= seiteGeladen;
+    const zuLange = Date.now() - seiteGeladen > LAUF_WARTEN_MAX;
+    if (!fertig && !zuLange) return;
+    if (fertig) l.gesammelt += 1; else l.leer += 1;
+    l.i += 1;
+    laufSpeichern(l);
+    if (l.i >= l.ziele.length) {
+      l.aktiv = false;
+      laufSpeichern(l);
+      laufAnzeigeSetzen();
+      toast('Nachfass-Lauf fertig: ' + l.gesammelt + ' Verläufe mitgelesen'
+        + (l.leer ? ', ' + l.leer + ' ohne Ergebnis' : '') + '. Jetzt unter Einstellungen den Korb exportieren.');
+      return;
+    }
+    // Feste Pause ab dem Laden der Seite, dann die naechste.
+    const warten = Math.max(0, LAUF_PAUSE - (Date.now() - seiteGeladen));
+    laufWeiter = setTimeout(() => {
+      const jetzt = laufStand();
+      if (!jetzt || !jetzt.aktiv) { laufWeiter = null; return; }
+      laufGeheZu(jetzt.ziele[jetzt.i].tid);
+    }, warten);
+  }
+
+  // Die Anzeige unten links, solange ein Lauf aktiv ist — mit Stopp.
+  let laufEl = null;
+  function laufAnzeigeSetzen() {
+    const l = laufStand();
+    const aktiv = !!(l && l.aktiv && isIG());
+    if (!aktiv) { if (laufEl) laufEl.hidden = true; return; }
+    if (!laufEl) {
+      laufEl = el('div', 'igfu-lauf');
+      laufEl.appendChild(el('span', 'igfu-lauf-text', ''));
+      laufEl.appendChild(button('igfu-link', 'Stopp', () => laufAbbrechen('Nachfass-Lauf gestoppt.')));
+      document.body.appendChild(laufEl);
+    }
+    laufEl.hidden = false;
+    laufEl.querySelector('.igfu-lauf-text').textContent =
+      'Nachfass-Lauf: ' + Math.min(l.i + 1, l.ziele.length) + ' von ' + l.ziele.length + ' ';
+  }
+
+  // Der Knopf im Panel: erst Meta, dann fuer den Rest der Tab-Lauf.
+  let holtLaeuft = false;
+  async function faelligeVerlaeufeHolen() {
+    if (holtLaeuft) return;
+    holtLaeuft = true;
+    try {
+      const kandidaten = laufKandidaten();
+      if (!kandidaten.length) { toast('Keine fälligen Tasks.'); return; }
+      const api = await verlaeufeUeberMeta(kandidaten, toast);
+      const teile = [];
+      if (api.geholt) {
+        teile.push('Meta: ' + api.geholt + ' Verläufe (' + api.nachrichten + ' Nachrichten'
+          + (api.abgeschnitten ? ', ' + api.abgeschnitten + ' auf 20 gekürzt' : '') + ').');
+      }
+      if (api.grund) teile.push('Meta-API nicht genutzt: ' + api.grund + '.');
+      else if (api.partner && api.partner !== 'verfügbar') teile.push('Partner-Postfach über die API: ' + api.partner + '.');
+      const { ziele, ohne } = laufZiele(api.rest);
+      if (!ziele.length) {
+        toast(teile.join(' ') + (ohne.length ? ' ' + ohne.length + ' Task(s) ohne Instagram-Kennung.' : '')
+          + ' Kein Tab-Lauf nötig.');
+        return;
+      }
+      if (!isIG()) {
+        toast(teile.join(' ') + ' Für die übrigen ' + ziele.length + ' Unterhaltung(en) den Knopf auf '
+          + 'instagram.com/direct drücken — der Tab-Lauf öffnet sie dort.');
+        return;
+      }
+      const frage = (teile.length ? teile.join(' ') + '\n\n' : '')
+        + ziele.length + ' Unterhaltung(en) kamen nicht über die API. Das Skript öffnet sie jetzt '
+        + 'nacheinander in diesem Tab (je ca. ' + Math.round(LAUF_PAUSE / 1000) + ' s) und liest mit. '
+        + 'Sie gelten danach bei Instagram als gelesen. Starten?';
+      if (!window.confirm(frage)) { toast('Tab-Lauf nicht gestartet.'); return; }
+      laufStarten(ziele, ohne);
+    } finally {
+      holtLaeuft = false;
+    }
   }
 
   function threadRows() {
@@ -5190,7 +5519,8 @@
     // Eigene Gruppe, weil der Sammler weder holt noch prueft noch in ClickUp
     // schreibt: er liest beim Durchklicken mit und gibt eine Datei heraus.
     const sammler = gruppe('Nachfass-Sammler',
-      'Liest beim Öffnen überfälliger Unterhaltungen auf instagram.com den sichtbaren Verlauf mit. '
+      'Holt die Verläufe überfälliger Unterhaltungen: zuerst über die Meta-API, den Rest öffnet '
+      + 'der Tab-Lauf auf instagram.com nacheinander. Liest auch beim Öffnen von Hand mit. '
       + 'Schreibt nichts in ClickUp. Der Korb leert sich beim Export, spätestens nach '
       + KORB_TAGE + ' Tagen.');
     const einmalig = klappe('Einmalige Reparaturen',
@@ -5202,8 +5532,14 @@
       teile.push(cuListe() ? 'Liste ' + cuListe() + '.' : 'Keine Liste gesetzt.');
       teile.push(upToken() ? 'UpPromote verbunden.' : 'UpPromote nicht verbunden.');
       teile.push(metaToken()
-        ? 'Meta-API verbunden' + (metaSeite() ? ', Seite ' + metaSeite() + '.' : ', Seiten-ID fehlt noch.')
-        : 'Meta-API nicht verbunden.');
+        ? 'Meta-Token hinterlegt' + (metaSeite() ? ', Seite ' + metaSeite() + '.' : ', Seiten-ID fehlt noch.')
+        : 'Kein Meta-Token — Verläufe kommen nur über den Tab-Lauf.');
+      // Ob der Token auch *geht*, weiss man erst nach einem Abruf. Bis 10.2
+      // stand hier „verbunden", sobald irgendetwas eingetragen war — auch ein
+      // abgelaufener Token. Am 30.11.2026 zeigte sich, dass nie einer
+      // funktioniert hatte.
+      const ms = metaStatusText();
+      if (metaToken() && ms) teile.push(ms);
       const funde = GM_getValue(META_FUNDE, null);
       if (funde && funde.liste) teile.push(funde.liste.length + ' Handles von Meta.');
       // Die Luecke steht immer da, auch wenn sie null ist: „nichts offen" ist
@@ -5324,6 +5660,10 @@
     );
 
     sammler.k.append(
+      button('igfu-link', 'Fällige Verläufe holen', async () => { await faelligeVerlaeufeHolen(); standAnzeigen(); },
+        'Holt die Verläufe aller überfälligen Tasks: zuerst über die Meta-API (höchstens 20 Nachrichten je '
+        + 'Unterhaltung), was dort nicht kommt, öffnet der Tab-Lauf nach einer Rückfrage nacheinander. '
+        + 'Geöffnete Unterhaltungen gelten bei Instagram danach als gelesen.'),
       button('igfu-link', 'Korb exportieren', () => { korbExportieren(); standAnzeigen(); },
         'Lädt die mitgelesenen Verläufe als Datei herunter (nachfass-korb-….json) und leert danach '
         + 'den Korb. Die Datei ist für die Nachfass-Sitzung gedacht und wird dort nach dem Lesen gelöscht.'),
@@ -7494,6 +7834,8 @@
   setInterval(karteAuslesen, 3000);
   // Der Nachfass-Sammler liest im selben Takt mit — nur bei Kandidaten.
   setInterval(sammlerTakt, SAMMLER_TAKT);
+  // Der Tab-Lauf, wenn einer aktiv ist (10.3).
+  setInterval(laufTakt, 1000);
   // Der Vorlagen-Knopf in der Verfassen-Zeile.
   setInterval(vlKnopfSetzen, 1500);
   // Die Leiste neben dem Namen und die Notizen am rechten Rand. Beide haengen

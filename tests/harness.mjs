@@ -64,6 +64,10 @@ export async function starte({
   // [{ id, zeit, fbid, von, text, typ, leer, geloescht }]. `leer` stellt eine
   // Zeile nach, die Instagram (virtualisiert) gerade nicht zeichnet.
   igVerlauf = null,
+  // Verlaeufe ueber die Meta-API (10.3): { normal: [{ id, username,
+  // nachrichten: [{ id, zeit, von: 'ich'|'gegenueber', text, bild }] }],
+  // partner: [...] | 'verboten' } — ohne `partner`-Liste verweigert Meta den Ordner.
+  metaVerlaeufe = null,
   kommentare = null,       // { '<taskId>': [{ text, wer, wann }] } Notizen an Tasks
   stati = null,            // [{ status, color, orderindex }] die Status der Liste
   vorlagen = null,         // [{ id, titel, text, wer }] legt die Liste „Standardnachrichten" an
@@ -368,7 +372,42 @@ export async function starte({
       aufrufe.push({ methode, pfad: 'META' + url.replace(/^https:\/\/graph\.facebook\.com\/v[0-9.]+/, ''), data: null });
       const f = fehler && fehler(methode, 'META');
       if (f === 'token') return { status: 401, responseText: JSON.stringify({ error: { message: 'Invalid OAuth token' } }) };
+      // So meldet Meta einen abgelaufenen Token wirklich: 400 mit Code 190.
+      if (f === 'abgelaufen') {
+        return { status: 400, responseText: JSON.stringify({ error: { message: 'Session has expired', type: 'OAuthException', code: 190 } }) };
+      }
       if (f === 'netz') return { netz: true };
+      // Verlaeufe (10.3): Nachrichten einer Unterhaltung und der Partner-Ordner.
+      if (metaVerlaeufe) {
+        const alle = (metaVerlaeufe.normal || []).concat(Array.isArray(metaVerlaeufe.partner) ? metaVerlaeufe.partner : []);
+        const nachr = /\/([^/?]+)\/messages\?/.exec(url);
+        if (nachr) {
+          const u = alle.find((x) => x.id === decodeURIComponent(nachr[1]));
+          const liste = (u && u.nachrichten) || [];
+          return { status: 200, responseText: JSON.stringify({
+            data: liste.slice(0, 20).map((n) => ({
+              id: n.id, created_time: new Date(n.zeit).toISOString(),
+              from: n.von === 'ich' ? { id: PAGE + '_ig', username: 'tzampasfood' } : { id: u.id + '_p', username: u.username },
+              message: n.text || '',
+              ...(n.bild ? { attachments: { data: [{ mime_type: 'image/jpeg' }] } } : {}),
+            })),
+            ...(liste.length > 20 ? { paging: { next: 'https://graph.facebook.com/v21.0/weiter' } } : {}),
+          }) };
+        }
+        const partner = /folder=partnership/.test(url);
+        if (partner && !Array.isArray(metaVerlaeufe.partner)) {
+          return { status: 403, responseText: JSON.stringify({ error: { message: '(#10) Application does not have permission for this action', code: 10 } }) };
+        }
+        return { status: 200, responseText: JSON.stringify({
+          data: (partner ? metaVerlaeufe.partner : metaVerlaeufe.normal || []).map((u) => ({
+            id: u.id, updated_time: new Date(1700000000000).toISOString(),
+            participants: { data: [
+              { id: PAGE, username: 'tzampasfood', name: 'Tzampas Food' },
+              { id: u.id + '_p', username: u.username, name: u.username },
+            ] },
+          })),
+        }) };
+      }
       return {
         status: 200,
         responseText: JSON.stringify({
@@ -542,6 +581,9 @@ export async function starte({
     w.setTimeout(() => { if (a.netz) o.onerror && o.onerror({}); else o.onload && o.onload(a); }, ms);
   };
   w.open = (url) => { (w.__geoeffnet = w.__geoeffnet || []).push(url); return null; };
+  // Rueckfragen (Tab-Lauf, 10.3). Mitschneiden; geantwortet wird mit Ja,
+  // ausser ein Test setzt w.__antwort = false.
+  w.confirm = (text) => { (w.__fragen = w.__fragen || []).push(String(text)); return w.__antwort !== false; };
 
   // Klicks auf Zeilen schon vor dem Start des Skripts mitschneiden, sonst
   // entgehen uns die, die direkt beim Laden passieren.

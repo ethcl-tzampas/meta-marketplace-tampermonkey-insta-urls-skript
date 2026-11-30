@@ -651,7 +651,33 @@ Task hängt oft nur eine davon. Seit **10.2** findet der Sammler den Task
 trotzdem: über die Benutzer-ID der Person, und wenn die fehlt, über den Handle.
 In 10.1 kam im normalen Postfach deshalb keine Meldung.
 
-**So gehst du vor:**
+**Ohne Klicken (seit 10.3): „Fällige Verläufe holen".** Unter
+Einstellungen → Nachfass-Sammler. Der Knopf geht in zwei Stufen vor:
+
+1. **Meta-API**, nur lesend. Sie holt je Unterhaltung höchstens die
+   **20 jüngsten Nachrichten**, mehr gibt Meta nicht heraus. Ist der Verlauf
+   länger, steht im Korb „gekürzt“. Das normale Postfach geht mit dem
+   Meta-Token aus den Einstellungen. Das Partner-Postfach braucht zusätzlich
+   die Marketplace-Berechtigung (siehe Entwicklerdoku 9e). Fehlt sie, meldet
+   das Panel „Partner-Postfach über die API: nicht verfügbar“.
+2. **Tab-Lauf** für alles, was nicht über die API kam, und für alles, wenn kein
+   oder ein abgelaufener Token hinterlegt ist. Vorher fragt das Skript nach,
+   denn jede geöffnete Unterhaltung gilt danach bei Instagram als gelesen.
+   Danach öffnet es die Unterhaltungen nacheinander in diesem Tab, etwa alle
+   6 Sekunden, und liest mit wie beim Klicken. Unten links steht
+   „Nachfass-Lauf: 3 von 12 · Stopp“. Klickst du selbst eine andere
+   Unterhaltung an, hält der Lauf an. Am Ende meldet er sich, und du
+   exportierst den Korb.
+
+Der Knopf muss auf instagram.com/direct gedrückt werden, damit der Tab-Lauf
+starten kann. In der Business Suite holt er nur, was über die API kommt.
+
+**Ob der Meta-Token funktioniert**, steht in der Standzeile des Panels:
+„Kein Meta-Token“, „noch nicht geprüft“, „funktioniert“ oder „funktioniert
+nicht: …“ mit Metas Begründung, etwa abgelaufen. Bis 10.2 stand dort
+„verbunden“, sobald irgendetwas eingetragen war.
+
+**Von Hand geht es weiterhin:**
 
 1. Öffne die fälligen Unterhaltungen nacheinander, so wie du sie sonst auch
    durchgehst. Nach etwa drei Sekunden meldet sich unten
@@ -742,6 +768,7 @@ vor dem Klicken sichtbar ist und nicht erst im Hilfetext steht.
 
 | Knopf | Was er tut |
 |---|---|
+| Fällige Verläufe holen | Erst Meta-API, den Rest öffnet der Tab-Lauf nach Rückfrage (seit 10.3) |
 | Korb exportieren | Lädt die mitgelesenen Verläufe als Datei `nachfass-korb-….json` herunter und leert den Korb |
 | Korb leeren | Verwirft alles Mitgelesene, ohne Datei |
 

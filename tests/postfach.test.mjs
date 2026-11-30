@@ -5551,6 +5551,165 @@ gruppe('Sammler: eine Karteileiche mit derselben Benutzer-ID zählt nicht');
   pruefe('Nichts gesammelt', !korbVon(store)[SAMMEL_DM], JSON.stringify(korbVon(store)).slice(0, 160));
 }
 
+// ======================= Verläufe holen ohne Klicken (10.3) ==============
+const MIT_META_SEITE = { ...MIT_CLICKUP, 'meta:token:v1': 'EAAG_geheim_meta', 'meta:page:v1': PAGE };
+const laufVon = (store) => store.get('nachfass:lauf:v1') || null;
+const apiNachrichten = (n, start = 0) => Array.from({ length: n }, (_, i) => ({
+  id: 'mm' + (start + i), zeit: T0 + (start + i) * 100000, von: i % 2 ? 'ich' : 'gegenueber', text: 'Nachricht ' + (start + i),
+}));
+const standzeile = (doc) => [...doc.querySelectorAll('.igfu-form *')].map((e) => e.textContent).join(' ');
+
+gruppe('Verläufe holen: ohne Meta-Token geht alles in den Tab-Lauf');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [SAMMEL_ZEILE],
+    tasks: [sammelTask()],
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 600);
+  const frage = (w.__fragen || [])[0] || '';
+  pruefe('Vorher wird gefragt', /gelten danach bei Instagram als gelesen/.test(frage), frage);
+  pruefe('Die Frage nennt den Grund', /kein Meta-Token/.test(frage), frage);
+  const l = laufVon(store);
+  pruefe('Der Lauf ist angelegt und aktiv', l && l.aktiv && l.ziele.length === 1 && l.ziele[0].tid === SAMMEL_TID,
+    JSON.stringify(l));
+  pruefe('Die Standzeile erklärt den fehlenden Token', /Kein Meta-Token — Verläufe kommen nur über den Tab-Lauf/.test(standzeile(doc)),
+    standzeile(doc).slice(0, 300));
+}
+
+gruppe('Verläufe holen: nach „Nein" startet kein Lauf');
+{
+  const { doc, w, store } = await starte({ speicher: MIT_CLICKUP, ig: [SAMMEL_ZEILE], tasks: [sammelTask()] });
+  w.__antwort = false;
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 600);
+  pruefe('Kein Lauf', !laufVon(store), JSON.stringify(laufVon(store)));
+}
+
+gruppe('Verläufe holen: über die Meta-API, Partner-Ordner ohne Berechtigung');
+{
+  const { doc, w, store, aufrufe } = await starte({
+    speicher: MIT_META_SEITE,
+    ig: [SAMMEL_ZEILE],
+    tasks: [sammelTask()],
+    metaVerlaeufe: { normal: [{ id: 'k_1', username: 'zzz.sammel', nachrichten: [
+      { id: 'a1', zeit: T0, von: 'gegenueber', text: 'Paket kam an' },
+      { id: 'a2', zeit: T0 + 100000, von: 'ich', text: 'Schön! Meine Nummer ist 11100011100' },
+      { id: 'a3', zeit: T0 + 200000, von: 'gegenueber', bild: true },
+    ] }] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  const u = korbVon(store)['api:normal:k_1'];
+  pruefe('Der Verlauf liegt im Korb', !!u, JSON.stringify(Object.keys(korbVon(store))));
+  const n = (u && u.nachrichten) || {};
+  pruefe('Richtung Gegenüber', n.a1 && n.a1.von === 'gegenueber', JSON.stringify(n.a1));
+  pruefe('Richtung eigenes Konto', n.a2 && n.a2.von === 'ich', JSON.stringify(n.a2));
+  pruefe('Steuer-ID auch hier entfernt', n.a2 && !/11100011100/.test(n.a2.text), n.a2 && n.a2.text);
+  pruefe('Bild nur als Art', n.a3 && n.a3.art === 'bild' && !n.a3.text, JSON.stringify(n.a3));
+  pruefe('Zuordnung „api" am richtigen Task', u && u.zuordnung === 'api' && u.taskId === 's1', JSON.stringify(u && { z: u.zuordnung, t: u.taskId }));
+  pruefe('Nicht als gekürzt markiert', u && u.abgeschnitten === false, JSON.stringify(u && u.abgeschnitten));
+  pruefe('Kein Tab-Lauf nötig', !laufVon(store) && !(w.__fragen || []).length, JSON.stringify(laufVon(store)));
+  pruefe('Der Partner-Ordner wurde versucht', aufrufe.some((a) => /folder=partnership/.test(a.pfad)), '');
+  const status = store.get('meta:status:v1') || {};
+  pruefe('Token gilt als funktionierend, Partner als nicht verfügbar',
+    status.ok === true && /nicht verfügbar/.test(status.partner), JSON.stringify(status));
+  pruefe('Nur lesende Abrufe bei Meta', aufrufe.filter((a) => /^META/.test(a.pfad)).every((a) => a.methode === 'GET'), '');
+  pruefe('Kein Token in einer Adresse', !aufrufe.some((a) => /EAAG_geheim/.test(a.pfad)), '');
+}
+
+gruppe('Verläufe holen: mehr als 20 Nachrichten werden als gekürzt markiert');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    metaVerlaeufe: { normal: [{ id: 'k_2', username: 'zzz.sammel', nachrichten: apiNachrichten(25) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  const u = korbVon(store)['api:normal:k_2'];
+  pruefe('Genau 20 Nachrichten', u && Object.keys(u.nachrichten).length === 20, u && Object.keys(u.nachrichten).length);
+  pruefe('Als gekürzt markiert', u && u.abgeschnitten === true, JSON.stringify(u && u.abgeschnitten));
+}
+
+gruppe('Verläufe holen: Partner-Unterhaltung über die API, wenn Meta sie herausgibt');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    metaVerlaeufe: { normal: [], partner: [{ id: 'k_3', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  const u = korbVon(store)['api:partner:k_3'];
+  pruefe('Partner-Verlauf im Korb', u && u.postfach === 'partner', JSON.stringify(Object.keys(korbVon(store))));
+}
+
+gruppe('Verläufe holen: abgelaufener Token fällt auf den Tab-Lauf zurück und steht in der Standzeile');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    fehler: (m, p) => (p === 'META' ? 'abgelaufen' : null),
+    metaVerlaeufe: { normal: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 1500);
+  const frage = (w.__fragen || [])[0] || '';
+  pruefe('Die Frage nennt den Token-Fehler', /ungültig oder abgelaufen/.test(frage), frage);
+  pruefe('Der Lauf ist angelegt', laufVon(store) && laufVon(store).aktiv, JSON.stringify(laufVon(store)));
+  const status = store.get('meta:status:v1') || {};
+  pruefe('Status: Token funktioniert nicht', status.ok === false && /abgelaufen/.test(status.grund), JSON.stringify(status));
+  const zeile = standzeile(doc);
+  pruefe('Standzeile sagt es verständlich', /Meta-Token funktioniert nicht/.test(zeile), zeile.slice(0, 300));
+}
+
+gruppe('Tab-Lauf: liest mit und geht zur nächsten Unterhaltung');
+{
+  const zweite = '900000000003344';
+  const { w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0,
+      ziele: [{ tid: SAMMEL_TID, taskId: 's1' }, { tid: zweite, taskId: 's1' }] } },
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask()],
+  });
+  await warte(w, 5600);
+  const l = laufVon(store);
+  pruefe('Verlauf mitgelesen', !!korbVon(store)[SAMMEL_TID], '');
+  pruefe('Der Lauf steht auf der zweiten Unterhaltung', l && l.aktiv && l.i === 1 && l.gesammelt === 1, JSON.stringify(l));
+}
+
+gruppe('Tab-Lauf: Stopp hält ihn an');
+{
+  const { doc, w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0,
+      ziele: [{ tid: SAMMEL_TID, taskId: 's1' }] } },
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    tasks: [sammelTask()],
+  });
+  await warte(w, 1300);
+  const anzeige = doc.querySelector('.igfu-lauf');
+  pruefe('Die Laufanzeige ist sichtbar', anzeige && !anzeige.hidden && /1 von 1/.test(anzeige.textContent), anzeige && anzeige.outerHTML.slice(0, 200));
+  const stopp = anzeige && [...anzeige.querySelectorAll('button')].find((b) => b.textContent === 'Stopp');
+  if (stopp) klick(w, stopp);
+  await warte(w, 300);
+  pruefe('Der Lauf ist aus', laufVon(store) && laufVon(store).aktiv === false, JSON.stringify(laufVon(store)));
+}
+
+gruppe('Tab-Lauf: steht die Seite woanders, hält er an statt zurückzuspringen');
+{
+  const { w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0,
+      ziele: [{ tid: SAMMEL_TID, taskId: 's1' }] } },
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: '900000000003355', handle: 'zzz.wer.anders', titel: 'Anders' },
+    tasks: [sammelTask()],
+  });
+  await warte(w, 1500);
+  pruefe('Lauf angehalten', laufVon(store) && laufVon(store).aktiv === false, JSON.stringify(laufVon(store)));
+}
+
 gruppe('Sammler: der Korb verfällt nach sieben Tagen');
 {
   const alt = { unterhaltungen: { '900000000003399': {

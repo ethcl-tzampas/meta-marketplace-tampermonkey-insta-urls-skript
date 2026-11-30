@@ -2161,7 +2161,8 @@ unbekannt.
   "exportiert": "<ISO>", "eigenesKonto": "<handle>",
   "unterhaltungen": [{
     "tid": "…", "postfach": "normal|partner", "taskId": "…",
-    "zuordnung": "kennung|nutzer|handle", "handle": "…",
+    "zuordnung": "kennung|nutzer|handle|api", "abgeschnitten": false,
+    "handle": "…",
     "status": "…", "frist": "YYYY-MM-DD", "warUngelesen": true,
     "erfasst": "<ISO>",
     "nachrichten": [{ "id": "…", "zeit": "<ISO>", "von": "ich|gegenueber|?",
@@ -2177,6 +2178,59 @@ Download über `a[download]` mit Blob-URL. Gibt es kein `URL.createObjectURL`
 **Wer die Datei liest:** die Nachfass-Sitzung. Sie schreibt daraus den
 Log-Kommentar (8.1: faktisch, keine Einschätzungen, keine kopierten Verläufe)
 und löscht die Datei danach.
+
+### 9e. Verläufe holen ohne Klicken (10.3)
+
+Josia am 30.11.2026: Er will nicht von Hand durchklicken. Die Regel „kein
+unbeaufsichtigter Lauf“ aus der Übergabe stammt nicht von ihm. Deshalb jetzt
+`faelligeVerlaeufeHolen()` hinter dem Knopf „Fällige Verläufe holen“:
+
+**Stufe 1, Meta-API** (`verlaeufeUeberMeta()`), nur GET:
+- `/<Seite>/conversations?platform=instagram&fields=participants,updated_time`
+  für das normale Postfach und dasselbe mit `&folder=partnership` für den
+  Partner-Ordner. Der Partner-Ordner braucht
+  `instagram_creator_marketplace_messaging`. Ein Fehler dort heißt nur
+  „Partner nicht verfügbar“, kein Abbruch.
+- Zuordnung über `participants.username` gegen den Handle am Task. Die
+  API-Kennungen sind andere als die im Postfach.
+- `/<Unterhaltung>/messages?fields=id,created_time,from,message,attachments,shares,story&limit=20`.
+  Meta gibt Details nur für die 20 jüngsten heraus. Steht `paging.next` da, wird
+  `abgeschnitten: true` gesetzt.
+- Höchstens 2 Abrufe pro Sekunde je Seite (Meta-Doku), daher `META_PAUSE` 600 ms.
+- Richtung: `from.id` gleich dem Teilnehmer, also Gegenüber, sonst eigenes Konto.
+  Text läuft durch `sammelText()`. Im Korb unter `api:<normal|partner>:<id>`,
+  `zuordnung: 'api'`.
+- Ergebnis in `meta:status:v1` (`ok`, `grund`, `partner`, `stand`). Die
+  Standzeile zeigt es an (`metaStatusText()`). `metaRequest()` behandelt jetzt
+  auch **400 mit Fehlercode 190** als ungültigen oder abgelaufenen Token. So meldet
+  Meta das tatsächlich, und bis 10.2 kam es nur als „Fehler 400“ an.
+
+**Stufe 2, Tab-Lauf** (`laufStarten()`, `laufTakt()`), für alles, was nicht
+über die API kam, und für alles, wenn kein oder ein kaputter Token da ist:
+- Vorher `confirm()`: Jede geöffnete Unterhaltung gilt als gelesen.
+- Ziele sind alle `tidsIG` der übrigen Kandidaten. Partner-Unterhaltungen gehen
+  auch unter `/direct/t/<id>/` auf (3b).
+- Jede Unterhaltung ist ein eigener Seitenaufruf (`location.assign`). Der
+  Zustand liegt deshalb in `nachfass:lauf:v1`.
+- Je Seite: warten, bis der Sammler etwas in den Korb gelegt hat
+  (`aktualisiert ≥ seiteGeladen`), höchstens `LAUF_WARTEN_MAX` = 20 s, dann
+  feste Pause bis `LAUF_PAUSE` = 6 s ab dem Laden, dann die nächste. **Keine
+  Zufallszeiten, keine Tricks gegen Metas Erkennung.** Das ist der Unterschied
+  zur abgelehnten Sende-Automatik vom 14.10.2026, und gesendet wird ohnehin
+  nichts.
+- Steht die Seite auf einer anderen Unterhaltung als dem aktuellen Ziel, weil
+  Josia geklickt hat, hält der Lauf an, statt zurückzuspringen. Während der
+  Pause und während einer Navigation (`laufWeiter`, `laufUnterwegs`) gilt die
+  Prüfung nicht. Ohne diese Ausnahme brach der Lauf in der Pause ab, weil noch
+  die alte Seite dastand (im Prüfstand gefunden).
+- Anzeige `.igfu-lauf` unten links mit Stopp.
+
+**Meta-Doku-Stand (30.11.2026)**, Belege in der Übergabe an Josia: Standard
+Access genügt für Apps, die nur Rolleninhaber nutzen, also ohne App Review.
+Offen ist, ob das bei der Marketplace-Berechtigung echte Partner-Unterhaltungen
+liefert oder nur Testkonten. Weitergabe an einen KI-Dienstleister ist nach den
+Platform Terms 5.a nur mit schriftlicher Vereinbarung und Verarbeitung allein
+auf Weisung erlaubt. Das ist die AVV, kein Consumer-Abo.
 
 ## 10. Tests
 
