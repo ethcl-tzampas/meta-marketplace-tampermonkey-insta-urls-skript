@@ -30,7 +30,7 @@ flowchart LR
 
 | Datei | Zweck |
 |---|---|
-| [`postfach-markierungen.user.js`](postfach-markierungen.user.js) | Kernskript: Markierungen, ClickUp, UpPromote, Content |
+| [`postfach-markierungen.user.js`](postfach-markierungen.user.js) | Kernskript: Markierungen, ClickUp, UpPromote, Content, Nachfass-Sammler |
 | [`creator-marketplace-links.user.js`](creator-marketplace-links.user.js) | Pille „zum Insta-Profil" im Creator Marketplace |
 | [`postfach-lader.user.js`](postfach-lader.user.js) | **Zurückgestellt, nicht installieren** — siehe Entwicklerdoku, Abschnitt 9 |
 

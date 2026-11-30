@@ -630,6 +630,51 @@ tragen. Im zweiten Fall wäre jede Zuordnung geraten.
 
 ---
 
+## Nachfass-Sammler
+
+Seit **10.1** liest das Skript auf instagram.com mit, wenn du eine überfällige
+Unterhaltung öffnest. Daraus schreibt die Nachfass-Sitzung später den
+Log-Eintrag am Task und, wo es passt, einen Entwurf. Gesendet wird nie etwas.
+
+**Wann mitgelesen wird.** Nur wenn alles zutrifft:
+
+- die Unterhaltung hängt an einem Task,
+- die Frist des Tasks ist heute oder früher,
+- der Task steht **nicht** auf einem Endstatus (abgesagt, keine antwort,
+  beendet, ignore) und ist **keine** Karteileiche.
+
+Alle anderen Unterhaltungen bleiben unberührt.
+
+**So gehst du vor:**
+
+1. Öffne die fälligen Unterhaltungen nacheinander, so wie du sie sonst auch
+   durchgehst. Nach etwa drei Sekunden meldet sich unten
+   „Sammler: Verlauf mitgelesen (N Nachrichten)".
+2. Gelesen wird, was auf dem Bildschirm steht. Brauchen ältere Nachrichten
+   einen Blick, scroll in der Unterhaltung hoch. Das Skript sammelt dann nach
+   („N weitere Nachricht(en) mitgelesen"). Es scrollt und klickt nie selbst.
+3. Wenn du durch bist: **Einstellungen → Nachfass-Sammler → Korb exportieren**.
+   Der Browser lädt `nachfass-korb-<Datum>-<Uhrzeit>.json` herunter. Diese Datei
+   gibst du der Nachfass-Sitzung. Sie löscht die Datei, sobald die Einträge
+   geschrieben sind.
+
+**Was gesammelt wird:** je Nachricht Zeitpunkt, Richtung (du oder das
+Gegenüber) und Text. Bei Bildern, Videos, Sprachnachrichten und geteilten
+Beiträgen steht nur die Art, also „[Bild]" usw., nicht der Inhalt. Reaktionen
+und gelöschte Nachrichten werden nicht gesammelt. Eine elfstellige Zahl (das
+könnte eine Steuer-ID sein) und IBANs werden schon beim Mitlesen entfernt.
+
+**Wo es liegt:** nur im Tampermonkey-Speicher dieses Browsers, nie in ClickUp.
+Der Korb leert sich beim Export. Wird nicht exportiert, verwirft das Skript jede
+Unterhaltung **nach 7 Tagen** von selbst. Mit „Korb leeren" geht es sofort. Die
+Standzeile im Panel zeigt, wie viel gerade im Korb liegt.
+
+**Gelesen-Markierung:** Öffnen markiert bei Instagram als gelesen, das lässt
+sich nicht verhindern. War die Unterhaltung vorher ungelesen, steht in der
+Meldung zusätzlich „War ungelesen – bei Bedarf in Instagram wieder auf
+ungelesen setzen". Das musst du dann in Instagram selbst tun, das Skript setzt
+nichts zurück.
+
 ## Das Panel
 
 Oben rechts im Panel steht **„Einstellungen"**. Der Knopf hieß bis 9.8
@@ -686,6 +731,15 @@ vor dem Klicken sichtbar ist und nicht erst im Hilfetext steht.
 |---|---|
 | Namen richtigstellen | Schneidet Vorschautext und falsche Handles aus Task-Namen |
 | Fehlende Fristen nachtragen | Setzt eine Nachfass-Frist, wo keine steht |
+
+### Nachfass-Sammler (seit 10.1)
+
+| Knopf | Was er tut |
+|---|---|
+| Korb exportieren | Lädt die mitgelesenen Verläufe als Datei `nachfass-korb-….json` herunter und leert den Korb |
+| Korb leeren | Verwirft alles Mitgelesene, ohne Datei |
+
+Wie der Sammler arbeitet, steht unter [Nachfass-Sammler](#nachfass-sammler).
 
 ### Einmalige Reparaturen (zugeklappt)
 

@@ -5282,7 +5282,7 @@ gruppe('Das Einstellungs-Formular ist geordnet und vollständig');
   await warte(w, 1500);
   const form = doc.querySelector('.igfu-form');
   const gruppen = [...form.querySelectorAll('.igfu-form-gruppe')];
-  pruefe('Es gibt fünf Abschnitte', gruppen.length === 5,
+  pruefe('Es gibt sechs Abschnitte (seit 10.1 mit dem Nachfass-Sammler)', gruppen.length === 6,
     gruppen.map((g) => g.querySelector('.igfu-form-gruppe-titel, summary').textContent).join(' | '));
   const alle = [...form.querySelectorAll('button')];
   const heimatlos = alle.filter((b) => !b.closest('.igfu-form-gruppe'));
@@ -5358,6 +5358,155 @@ gruppe('Anschreib-Links: die Partner-Adressform gilt als vorhandener Link');
   pruefe('Der Task ganz ohne Link bekommt trotzdem einen',
     (serverTasks[1].beschreibung || '').includes('https://ig.me/m/ganz.ohne'),
     serverTasks[1].beschreibung);
+}
+
+// ======================= Nachfass-Sammler (10.1) =========================
+// Alle Namen, Handles und Kennungen hier sind erfunden.
+const SAMMEL_TID = '900000000003311';
+const TAG_MS = 86400000;
+const T0 = 1700000000000;   // Zeitstempel der Testnachrichten
+const sammelTask = (extra = {}) => ({
+  id: 's1', name: 'zzz.sammel — Sammel', status: 'erste ware versendet', farbe: '#b660e0',
+  due: Date.now() - 3 * TAG_MS,
+  beschreibung: 'x\nigfu-ig: ' + SAMMEL_TID + '\nigfu-handle: zzz.sammel',
+  ...extra,
+});
+// Die Listenzeile meldet die letzte Nachricht vor 20 Wochen. Sonst setzt das
+// Skript beim Lesen der Liste eine neue Frist ab heute, und der Task waere
+// kein Kandidat mehr — so verhaelt es sich auch im Browser.
+const SAMMEL_ZEILE = { id: SAMMEL_TID, titel: 'Sammel', vorschau: 'a', zeit: '20w' };
+const sammelVerlauf = [
+  { id: 'n1', zeit: T0, fbid: '900000000000111', von: 'zzz.sammel', text: 'Paket ist da, danke!' },
+  { id: 'n2', zeit: T0 + 1 * 100000, fbid: '900000000000222', von: 'tzampasfood', text: 'Freut mich. Meine Nummer ist 11100011100 wie besprochen' },
+  { id: 'n3', zeit: T0 + 2 * 100000, fbid: '900000000000111', von: 'zzz.sammel', typ: 'SlideMessageImage', bild: true },
+  { id: 'n4', zeit: T0 + 3 * 100000, fbid: '900000000000111', leer: true },
+  { id: 'n5', zeit: T0 + 4 * 100000, fbid: '900000000000111', von: 'zzz.sammel', text: 'zurückgezogen', geloescht: true },
+  { id: 'n6', zeit: T0 + 5 * 100000, fbid: '900000000000111', von: 'zzz.sammel', typ: 'SlideMessageXMAContent' },
+];
+const korbVon = (store) => ((store.get('nachfass:korb:v1') || {}).unterhaltungen) || {};
+
+gruppe('Sammler: liest bei einem Nachfass-Kandidaten den sichtbaren Verlauf mit');
+{
+  const { doc, w, store, aufrufe } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask()],
+  });
+  await warte(w, 4600);
+  const u = korbVon(store)[SAMMEL_TID];
+  pruefe('Die Unterhaltung liegt im Korb', !!u, JSON.stringify(korbVon(store)).slice(0, 200));
+  const n = (u && u.nachrichten) || {};
+  pruefe('Vier Nachrichten: ohne die ungezeichnete und ohne die gelöschte',
+    Object.keys(n).sort().join(',') === 'n1,n2,n3,n6', Object.keys(n).join(','));
+  pruefe('Richtung des Gegenübers erkannt', n.n1 && n.n1.von === 'gegenueber', JSON.stringify(n.n1));
+  pruefe('Eigene Nachricht erkannt', n.n2 && n.n2.von === 'ich', JSON.stringify(n.n2));
+  pruefe('Nur der Inhalt, ohne Datumstrenner und Reaktion',
+    n.n1 && n.n1.text === 'Paket ist da, danke!', JSON.stringify(n.n1));
+  pruefe('Elfstellige Zahl (Steuer-ID) wird nicht gesammelt',
+    n.n2 && !/11100011100/.test(n.n2.text) && /entfernt/.test(n.n2.text), n.n2 && n.n2.text);
+  pruefe('Bild nur als Art, ohne Inhalt', n.n3 && n.n3.art === 'bild' && !n.n3.text, JSON.stringify(n.n3));
+  pruefe('Geteilter Inhalt als Art', n.n6 && n.n6.art === 'geteilt', JSON.stringify(n.n6));
+  pruefe('Task, Handle und Status stehen am Korb-Eintrag',
+    u && u.taskId === 's1' && u.handle === 'zzz.sammel' && u.status === 'erste ware versendet', JSON.stringify(u && { ...u, nachrichten: 0 }));
+  pruefe('Der Sammler schreibt nichts nach ClickUp',
+    !aufrufe.some((a) => a.methode === 'POST' && /comment/.test(a.pfad)), JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  const meldung = (doc.querySelector('#igfu-toast') || {}).textContent || '';
+  pruefe('Eine Meldung sagt, dass mitgelesen wurde', /Sammler/.test(meldung), meldung);
+}
+
+gruppe('Sammler: Nicht-Kandidaten bleiben unberührt');
+for (const [fall, extra] of [
+  ['Frist in der Zukunft', { due: Date.now() + 5 * TAG_MS }],
+  ['ohne Frist', { due: null }],
+  ['Endstatus', { status: 'abgesagt', farbe: '#e5484d' }],
+  ['Karteileiche', { tags: ['karteileiche'] }],
+]) {
+  const { w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [{ id: SAMMEL_TID, titel: 'Sammel', vorschau: 'a', zeit: '2h' }],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask(extra)],
+  });
+  await warte(w, 4600);
+  pruefe('Nichts gesammelt: ' + fall, !korbVon(store)[SAMMEL_TID], JSON.stringify(korbVon(store)).slice(0, 120));
+}
+
+gruppe('Sammler: ein fremder Verlauf unter der Adresse wird verworfen');
+{
+  // Beim Wechsel steht kurz die neue Adresse über dem alten Verlauf. Gehört
+  // ein Absender weder zum eigenen Konto noch zum Task, wird nichts genommen.
+  const { w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: [{ id: 'f1', zeit: T0, fbid: '900000000000333', von: 'zzz.jemand.anders', text: 'Hallo' }],
+    tasks: [sammelTask()],
+  });
+  await warte(w, 4600);
+  pruefe('Korb bleibt leer', !korbVon(store)[SAMMEL_TID], JSON.stringify(korbVon(store)).slice(0, 120));
+}
+
+gruppe('Sammler: merkt sich, dass die Unterhaltung vor dem Öffnen ungelesen war');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [{ id: SAMMEL_TID, titel: 'Sammel', vorschau: '2 new messages', zeit: '20w', ungelesen: true }],
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask()],
+  });
+  await warte(w, 600);
+  w.history.pushState({}, '', '/direct/t/' + SAMMEL_TID + '/');
+  await warte(w, 4600);
+  const u = korbVon(store)[SAMMEL_TID];
+  pruefe('Im Korb als vorher ungelesen vermerkt', u && u.warUngelesen === true, JSON.stringify(u && u.warUngelesen));
+  const meldung = (doc.querySelector('#igfu-toast') || {}).textContent || '';
+  pruefe('Hinweis zum Wieder-ungelesen-Setzen', /wieder auf ungelesen/.test(meldung), meldung);
+}
+
+gruppe('Sammler: Export als Datei, danach ist der Korb leer');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_CLICKUP,
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask()],
+  });
+  await warte(w, 4600);
+  let datei = null;
+  doc.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest && e.target.closest('a[download]');
+    if (a) { e.preventDefault(); datei = { name: a.download, href: a.getAttribute('href') }; }
+  }, true);
+  await klickKnopf(w, doc, 'Korb exportieren');
+  await warte(w, 200);
+  pruefe('Eine Datei wird angeboten', datei && /^nachfass-korb-\d{4}-\d{2}-\d{2}-\d{4}\.json$/.test(datei.name), JSON.stringify(datei && datei.name));
+  let inhalt = null;
+  try { inhalt = JSON.parse(decodeURIComponent(datei.href.replace(/^data:[^,]*,/, ''))); } catch { /* bleibt null */ }
+  pruefe('Format ist gekennzeichnet', inhalt && inhalt.format === 'nachfass-korb' && inhalt.formatVersion === 1, JSON.stringify(inhalt && inhalt.format));
+  const u = inhalt && inhalt.unterhaltungen && inhalt.unterhaltungen[0];
+  pruefe('Nachrichten in zeitlicher Reihenfolge',
+    u && u.nachrichten.map((x) => x.id).join(',') === 'n1,n2,n3,n6', JSON.stringify(u && u.nachrichten.map((x) => x.id)));
+  pruefe('Medien tragen einen Platzhalter', u && u.nachrichten[2].text === '[Bild]', JSON.stringify(u && u.nachrichten[2]));
+  pruefe('Kein Token in der Datei', datei && !/pk_geheim/.test(decodeURIComponent(datei.href)), '');
+  // Der Takt läuft weiter und würde die offene Unterhaltung gleich wieder
+  // einsammeln — geprüft wird deshalb direkt nach dem Klick.
+  pruefe('Der Korb ist danach leer', Object.keys(korbVon(store)).length === 0, JSON.stringify(korbVon(store)).slice(0, 120));
+}
+
+gruppe('Sammler: der Korb verfällt nach sieben Tagen');
+{
+  const alt = { unterhaltungen: { '900000000003399': {
+    tid: '900000000003399', erfasst: Date.now() - 8 * TAG_MS, nachrichten: { a: { zeit: 1, von: 'ich', art: 'text', text: 'x' } } } } };
+  const { doc, w, store } = await starte({ speicher: { ...MIT_CLICKUP, 'nachfass:korb:v1': alt } });
+  await warte(w, 300);
+  // Das Einstellungs-Panel liest den Korb und verwirft dabei Abgelaufenes.
+  const hinweis = [...doc.querySelectorAll('.igfu-form *')].map((e) => e.textContent).join(' ');
+  pruefe('Abgelaufene Unterhaltung ist weg', !korbVon(store)['900000000003399'], JSON.stringify(korbVon(store)));
+  pruefe('Das Panel meldet einen leeren Korb', /Sammler-Korb: leer/.test(hinweis), hinweis.slice(0, 200));
 }
 
 console.log('\n' + (fehlgeschlagen

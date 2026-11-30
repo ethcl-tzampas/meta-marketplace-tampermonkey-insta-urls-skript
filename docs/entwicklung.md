@@ -1968,8 +1968,8 @@ Meta-API und reine Anzeigefunktionen wie „Inhalte-Seite öffnen".
 ### Die Gliederung
 
 Bis 9.8 hingen alle sechzehn Knöpfe in einer flachen `.igfu-form-knoepfe`-Reihe.
-Seit 9.9 sind es fünf Abschnitte, geordnet nach **Wirkung**, nicht nach
-Fremdsystem:
+Seit 9.9 sind es fünf Abschnitte (seit 10.1 sechs), geordnet nach **Wirkung**,
+nicht nach Fremdsystem:
 
 | Abschnitt | Kriterium |
 |---|---|
@@ -1977,6 +1977,7 @@ Fremdsystem:
 | Holen und abgleichen | zieht Daten nach (UpPromote, Meta, ClickUp, Tags) |
 | Prüfen | **ändert nichts**, stellt nur Fundlisten ins Panel |
 | Reparieren | **schreibt in ClickUp** — abgesetzt über `[data-art="schreibt"]` |
+| Nachfass-Sammler (10.1) | Korb exportieren oder leeren, schreibt nichts nach ClickUp — siehe 9d |
 | Einmalige Reparaturen | Altlasten, in einem zugeklappten `<details>` |
 
 Die Trennung „liest nur" gegen „schreibt" ist die wichtigste, die sich hier
@@ -2073,6 +2074,90 @@ Panel bleibt der unterste Knopf durch Scrollen im Formular erreichbar.
 > Regeln im ausgelieferten CSS-Text. Das ist schwächer als eine Messung, hält
 > aber fest, dass niemand sie wieder herausnimmt — und die Messung oben steht
 > hier.
+
+## 9d. Der Nachfass-Sammler (10.1)
+
+Zweck: Die Nachfass-Einträge (Log am Task, Entwürfe) sollen aus dem echten
+Verlauf entstehen. Instagram-Verläufe kommen anders nicht heraus. Mitlesen über
+eine Browser-Fernsteuerung hat Josia abgelehnt, ein unbeaufsichtigter Lauf über
+viele Unterhaltungen ist ausgeschlossen. Also liest das Skript mit, während
+Josia selbst durchklickt.
+
+**Entscheidungen (Josia, 30.11.2026):**
+
+| Frage | Entscheidung |
+|---|---|
+| Wohin | Korb im GM-Speicher → Export als JSON-Datei. Nie nach ClickUp. |
+| Was | Nur Nachfass-Kandidaten: Task verbunden, `due` ≤ heute, kein Endstatus, keine Karteileiche (`nachfassKandidat()`). |
+| Gelesen-Markierung | Nicht zu verhindern. Nur Hinweis, wenn die Zeile vorher ungelesen war. Kein Zurücksetzen, kein Ungelesen-Knopf (siehe 3b). |
+
+**Seitenaufbau, vermessen am 30.11.2026** an einer echten, bereits gelesenen
+Unterhaltung, nur Struktur, keine Inhalte notiert:
+
+- Jede Nachrichtenzeile trägt am Fiber `currentMessageRef`: `id`,
+  `timestamp_ms` (String, ms), `sender_fbid`, `tombstone_reason`.
+  Darüber und darunter hängen `previousMessageRef`/`nextMessageRef`. Die zählen
+  nicht.
+- Eine Ebene tiefer: `messageRef.content.__typename`. Gesehen wurden
+  `SlideMessageText` und `SlideMessageXMAContent` (geteilter Beitrag,
+  Story-Antwort). Andere Typen werden über den Namen grob eingeordnet
+  (`nachrichtenArt()`), Rückfall `anhang`.
+- Der Text liegt **nicht** im Fiber, sondern als Relay-Fragment. Gelesen wird er
+  aus `[role="presentation"] div[dir="auto"]`. In derselben Zeile stehen auch
+  der Datumstrenner (`span[dir]` außerhalb von presentation), die Reaktion
+  (Knopf mit Emoji) und die `<title>` der Aktionssymbole. Die dürfen nicht in
+  den Text.
+- Richtung: `aria-label` „React to message from <handle>“ (deutsch „… von …“).
+  Beim eigenen Konto steht dort der eigene Handle (`eigenerHandle()`). Die
+  eigene `sender_fbid` wird dabei gelernt (`ig:selbst-fbid:v1`) und gilt als
+  Rückfall für Zeilen ohne Label.
+- **Virtualisiert:** Von 20 Zeilen im Baum hatten nur 7 Inhalt. Deshalb sammelt
+  `sammlerTakt()` alle 3 s nach und führt über die Nachrichten-ID zusammen.
+  Leere Zeilen werden übersprungen, nicht als „leer“ gespeichert.
+
+**Schranken:**
+
+- Erst lesen, wenn dieselbe Adresse zweimal gesehen wurde (Nachprobe nach
+  700 ms). Das ist dieselbe Lücke wie bei `karteStabil()`: Beim Wechsel steht
+  die neue Adresse kurz über dem alten Verlauf.
+- Ein Absender, der weder das eigene Konto noch der Handle des Tasks ist,
+  verwirft den ganzen Takt. Lieber nichts als eine fremde Nachricht im Korb.
+- `sammelText()` entfernt elfstellige Zahlen (§ 139b Abs. 2 AO, Steuer-ID) und
+  IBAN-Muster, kürzt auf 4000 Zeichen.
+- Höchstens 400 Nachrichten je Unterhaltung, die ältesten fallen heraus.
+- Haltbarkeit `KORB_TAGE` = 7, gezählt ab dem ersten Mitlesen. Geprüft bei
+  jedem `korbLaden()`. Export und „Korb leeren“ setzen den Korb auf leer.
+  Briefing 8.6: kein Schattenarchiv.
+
+**Lesestand vor dem Öffnen:** `igRows()` legt den Ungelesen-Stand jeder Zeile
+in `igLesestand` ab, ausgenommen die gerade offene. Sonst stünde dort nach dem
+Klick immer „gelesen“. Wird eine Unterhaltung über einen Link geöffnet, ohne
+dass ihre Zeile vorher zu sehen war, steht `warUngelesen: null`, also
+unbekannt.
+
+**Dateiformat** (`korbDatei()`):
+
+```json
+{
+  "format": "nachfass-korb", "formatVersion": 1, "skript": "10.1",
+  "exportiert": "<ISO>", "eigenesKonto": "<handle>",
+  "unterhaltungen": [{
+    "tid": "…", "postfach": "normal|partner", "taskId": "…", "handle": "…",
+    "status": "…", "frist": "YYYY-MM-DD", "warUngelesen": true,
+    "erfasst": "<ISO>",
+    "nachrichten": [{ "id": "…", "zeit": "<ISO>", "von": "ich|gegenueber|?",
+                      "art": "text|bild|video|sprachnachricht|geteilt|anhang",
+                      "text": "… oder [Bild] usw." }]
+  }]
+}
+```
+
+Download über `a[download]` mit Blob-URL. Gibt es kein `URL.createObjectURL`
+(jsdom), wird eine `data:`-URL genommen. Die Tests lesen genau diese aus.
+
+**Wer die Datei liest:** die Nachfass-Sitzung. Sie schreibt daraus den
+Log-Kommentar (8.1: faktisch, keine Einschätzungen, keine kopierten Verläufe)
+und löscht die Datei danach.
 
 ## 10. Tests
 

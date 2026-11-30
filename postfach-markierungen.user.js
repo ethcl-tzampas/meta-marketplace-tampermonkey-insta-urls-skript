@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.0
+// @version      10.1
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -489,7 +489,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.0';
+  const VERSION = '10.1';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -3913,6 +3913,9 @@
       // „Du: " an; alles ab dort gehoert nicht mehr zum Namen.
       const titel = String(teile[0] || '').split(/(?:You|Du):\s/)[0].trim().slice(0, 120);
       const ungelesen = teile.includes('Unread') || teile.includes('Ungelesen');
+      // Fuer den Nachfass-Sammler: der Stand *vor* dem Oeffnen. Die offene
+      // Zeile wird ausgelassen, sie ist ab dem Klick ohnehin gelesen.
+      if (tid !== ((IG_OFFEN.exec(location.pathname) || [])[2] || '')) igLesestand.set(tid, ungelesen);
       const zeit = teile.map(igZeitpunkt).find((z) => z) || 0;
       out.push([el, {
         threadID: tid,
@@ -3930,6 +3933,307 @@
       }]);
     }
     return out;
+  }
+
+
+  // ======================= Nachfass-Sammler =========================
+  //
+  // Liest den sichtbaren Verlauf einer geoeffneten Unterhaltung mit, damit die
+  // Nachfass-Eintraege (Log am Task, Entwuerfe) aus dem echten Verlauf
+  // entstehen statt aus dem, was ClickUp ohnehin zeigt. Briefing 8.3: kein
+  // unbeaufsichtigter Lauf — Josia klickt die Kandidaten durch, das Skript
+  // liest mit. Es oeffnet nichts, scrollt nichts und klickt nichts.
+  //
+  // Gelesen wird nur bei Nachfass-Kandidaten: Task verbunden, Frist heute oder
+  // frueher, kein Endstatus, keine Karteileiche. Alles andere bleibt
+  // unberuehrt (Entscheidung Josia, 30.11.2026).
+  //
+  // Wohin: in einen Korb im Tampermonkey-Speicher, und von dort per Knopf als
+  // Datei hinaus. Nie nach ClickUp. In ClickUp landet spaeter nur die
+  // Zusammenfassung — der Korb ist kein Archiv: er leert sich beim Export und
+  // verwirft jede Unterhaltung spaetestens nach KORB_TAGE Tagen.
+  //
+  // Aufbau der Seite, am 30.11.2026 an einer echten Unterhaltung vermessen
+  // (nur Struktur, kein Inhalt):
+  //   - Jede Nachrichtenzeile traegt am React-Fiber `currentMessageRef` mit
+  //     id, timestamp_ms (Millisekunden als Zeichenkette), sender_fbid und
+  //     tombstone_reason (geloeschte Nachricht).
+  //   - Weiter unten haengt `messageRef.content.__typename`:
+  //     SlideMessageText, SlideMessageXMAContent (geteilter Beitrag, Story),
+  //     andere fuer Medien.
+  //   - Der Text steht in [role="presentation"] div[dir="auto"]. Daneben in
+  //     derselben Zeile: Datumstrenner, Reaktionen (Knopf mit Emoji) und die
+  //     unsichtbaren Titel der Aktionssymbole — die gehoeren nicht dazu.
+  //   - Wer schrieb, steht in aria-label „React to message from <handle>"
+  //     (deutsch „… von <handle>"). Beim eigenen Konto ist das der eigene
+  //     Handle.
+  //   - Die Liste ist virtualisiert: nur die sichtbaren Zeilen tragen Inhalt,
+  //     die anderen sind leer. Darum wird bei jedem Takt nachgesammelt und
+  //     ueber die Nachrichten-ID zusammengefuehrt. Wer aeltere Nachrichten
+  //     will, scrollt selbst hoch.
+
+  const KORB = 'nachfass:korb:v1';
+  const KORB_TAGE = 7;
+  const IG_SELBST_FBID = 'ig:selbst-fbid:v1';
+  const SAMMLER_TAKT = 3000;
+  const SAMMLER_NACHPROBE = 700;
+  const SAMMLER_MAX_NACHRICHTEN = 400;
+  const SAMMLER_MAX_TEXT = 4000;
+
+  // Lesestand der Listenzeilen, bevor eine Unterhaltung geoeffnet wurde. Wird
+  // in igRows() gefuellt — nur fuer Zeilen, die gerade *nicht* offen sind,
+  // sonst saehe man nach dem Oeffnen nur noch „gelesen".
+  const igLesestand = new Map();
+
+  function korbLaden() {
+    const k = GM_getValue(KORB, null);
+    const roh = k && typeof k === 'object' && k.unterhaltungen ? k.unterhaltungen : {};
+    // Haltbarkeit: nach KORB_TAGE weg, gezaehlt ab dem ersten Mitlesen.
+    const grenze = Date.now() - KORB_TAGE * 86400000;
+    let weg = false;
+    for (const [tid, u] of Object.entries(roh)) {
+      if (!u || !(u.erfasst > grenze)) { delete roh[tid]; weg = true; }
+    }
+    if (weg) GM_setValue(KORB, { unterhaltungen: roh });
+    return roh;
+  }
+  const korbSpeichern = (u) => GM_setValue(KORB, { unterhaltungen: u });
+
+  function korbZahlen() {
+    const liste = Object.values(korbLaden());
+    return {
+      unterhaltungen: liste.length,
+      nachrichten: liste.reduce((n, x) => n + Object.keys(x.nachrichten || {}).length, 0),
+    };
+  }
+
+  // Ein Kandidat im Sinne des Nachfassens. Dieselben Schranken wie ueberall:
+  // Endstatus und Karteileiche fasst keine Automatik an, auch nicht lesend.
+  function nachfassKandidat(task) {
+    if (!task || task.leiche || istEndstatus(task.status)) return false;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(task.due || '')) return false;
+    return task.due <= isoVonMs(Date.now());
+  }
+
+  // Inhalte, die nicht gesammelt werden duerfen, auch wenn sie im Verlauf
+  // stehen. § 139b Abs. 2 AO: die 11-stellige Steuer-ID darf nicht erhoben
+  // werden. Bankverbindungen gehoeren ebenfalls nicht in einen Nachfass-Korb.
+  function sammelText(t) {
+    return String(t || '')
+      .replace(/(^|[^0-9])\d{11}(?![0-9])/g, '$1[11-stellige Zahl entfernt]')
+      .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/g, '[IBAN entfernt]')
+      .slice(0, SAMMLER_MAX_TEXT);
+  }
+
+  function nachrichtenArt(typ, text, z) {
+    const t = String(typ || '');
+    if (t === 'SlideMessageText' || (!t && text)) return 'text';
+    if (/XMA/i.test(t)) return 'geteilt';
+    if (/voice|audio/i.test(t)) return 'sprachnachricht';
+    if (/video/i.test(t)) return 'video';
+    if (/image|photo|media|sticker|gif/i.test(t)) return 'bild';
+    if (z && z.querySelector('audio')) return 'sprachnachricht';
+    if (z && z.querySelector('video')) return 'video';
+    if (z && z.querySelector('img')) return 'bild';
+    return 'anhang';
+  }
+  const ART_ANZEIGE = { geteilt: '[geteilter Inhalt]', sprachnachricht: '[Sprachnachricht]',
+    video: '[Video]', bild: '[Bild]', anhang: '[Anhang]' };
+
+  // Die Nachrichten, die gerade gerendert sind. Liefert nur Zeilen mit Inhalt.
+  function igNachrichtenLesen() {
+    const wurzel = document.querySelector('[role="main"]') || document.body;
+    const zeilen = new Map();
+    const typen = new Map();
+    for (const e of wurzel.querySelectorAll('div')) {
+      const key = Object.keys(e).find((k) => k.startsWith('__reactFiber$'));
+      if (!key) continue;
+      let f = e[key];
+      for (let i = 0; i < 6 && f; i++, f = f.return) {
+        const p = f.memoizedProps;
+        if (!p) continue;
+        if (p.messageRef && p.messageRef.id && p.messageRef.content) {
+          typen.set(String(p.messageRef.id), p.messageRef.content.__typename || '');
+        }
+        const m = p.currentMessageRef;
+        if (m && m.id) {
+          // Das erste Element in Dokumentreihenfolge ist das aeusserste — und
+          // nur das umfasst die ganze Zeile samt Aktionssymbolen.
+          if (!zeilen.has(String(m.id))) zeilen.set(String(m.id), { z: e, m });
+          break;
+        }
+      }
+    }
+    const out = [];
+    for (const [id, { z, m }] of zeilen) {
+      if (m.tombstone_reason) continue;   // geloescht
+      const sichtbar = String(z.innerText || z.textContent || '').trim();
+      if (!sichtbar) continue;            // nicht gerendert, kommt spaeter
+      const text = [...z.querySelectorAll('[role="presentation"] div[dir="auto"]')]
+        .map((x) => String(x.innerText || x.textContent || '').trim()).filter(Boolean).join('\n');
+      let von = '';
+      for (const x of z.querySelectorAll('[aria-label]')) {
+        const r = /(?:from|von)\s+([A-Za-z0-9._]{2,30})/.exec(x.getAttribute('aria-label') || '');
+        if (r) { von = r[1].toLowerCase(); break; }
+      }
+      out.push({ id, zeit: Number(m.timestamp_ms) || 0, fbid: String(m.sender_fbid || ''), von,
+        art: nachrichtenArt(typen.get(id), text, z), text });
+    }
+    return out;
+  }
+
+  let sammlerVorig = '';
+  let sammlerNachprobe = null;
+  const sammlerGemeldet = new Set();
+
+  function sammlerTakt() {
+    if (!isIG() || !isInbox()) { sammlerVorig = ''; return; }
+    const m = IG_OFFEN.exec(location.pathname);
+    const tid = m ? m[2] : '';
+    if (!tid) { sammlerVorig = ''; return; }
+    // Erst beim zweiten Takt auf derselben Unterhaltung lesen. Beim Wechsel
+    // steht die neue Adresse fuer einen Moment neben dem alten Verlauf —
+    // dieselbe Luecke, die karteStabil() fuer den Handle schliesst.
+    if (sammlerVorig !== tid) {
+      sammlerVorig = tid;
+      clearTimeout(sammlerNachprobe);
+      sammlerNachprobe = setTimeout(sammlerTakt, SAMMLER_NACHPROBE);
+      return;
+    }
+    const task = cuTasks[tid];
+    if (!nachfassKandidat(task)) return;
+    const gelesen = igNachrichtenLesen();
+    if (!gelesen.length) return;
+
+    const selbst = eigenerHandle().toLowerCase();
+    const zielHandle = String(handleVonTask(task) || '').toLowerCase();
+    // Schranke gegen den fremden Verlauf: steht an einer Nachricht ein
+    // Absender, der weder das eigene Konto noch der Handle des Tasks ist,
+    // gehoert die Ansicht nicht (mehr) zu dieser Unterhaltung. Dann lieber
+    // gar nichts als eine fremde Nachricht im Korb.
+    for (const n of gelesen) {
+      if (n.von && n.von !== selbst && zielHandle && n.von !== zielHandle) return;
+    }
+    // Die eigene Absender-Kennung merken. Damit laesst sich die Richtung auch
+    // bei Zeilen bestimmen, an denen (noch) kein aria-label haengt.
+    let selbstFbid = String(GM_getValue(IG_SELBST_FBID, '') || '');
+    for (const n of gelesen) {
+      if (n.von && selbst && n.von === selbst && n.fbid && n.fbid !== selbstFbid) {
+        selbstFbid = n.fbid;
+        GM_setValue(IG_SELBST_FBID, selbstFbid);
+      }
+    }
+
+    const korb = korbLaden();
+    const neu = !korb[tid];
+    const u = korb[tid] || {
+      tid,
+      erfasst: Date.now(),
+      // null heisst: die Zeile war vor dem Oeffnen nicht zu sehen, etwa beim
+      // Oeffnen ueber einen Link. Dann ist der Lesestand unbekannt, nicht „gelesen".
+      warUngelesen: igLesestand.has(tid) ? igLesestand.get(tid) : null,
+      nachrichten: {},
+    };
+    u.taskId = task.taskId;
+    u.handle = zielHandle;
+    u.status = task.status;
+    u.due = task.due;
+    u.postfach = m[1] ? 'partner' : 'normal';
+    u.aktualisiert = Date.now();
+    let dazu = 0;
+    for (const n of gelesen) {
+      let richtung = '?';
+      if (n.von) richtung = n.von === selbst ? 'ich' : 'gegenueber';
+      else if (selbstFbid && n.fbid === selbstFbid) richtung = 'ich';
+      else if (selbstFbid && n.fbid) richtung = 'gegenueber';
+      const alt = u.nachrichten[n.id];
+      if (!alt) dazu += 1;
+      u.nachrichten[n.id] = {
+        zeit: n.zeit,
+        von: richtung === '?' && alt ? alt.von : richtung,
+        art: n.art,
+        text: sammelText(n.text),
+      };
+    }
+    // Obergrenze: die aeltesten fallen heraus. Ein Nachfass braucht den
+    // juengsten Stand, nicht das ganze Jahr.
+    const ids = Object.keys(u.nachrichten);
+    if (ids.length > SAMMLER_MAX_NACHRICHTEN) {
+      ids.sort((a, b) => u.nachrichten[a].zeit - u.nachrichten[b].zeit);
+      for (const id of ids.slice(0, ids.length - SAMMLER_MAX_NACHRICHTEN)) delete u.nachrichten[id];
+    }
+    korb[tid] = u;
+    korbSpeichern(korb);
+    if (neu || !sammlerGemeldet.has(tid)) {
+      sammlerGemeldet.add(tid);
+      toast('Sammler: Verlauf mitgelesen (' + Object.keys(u.nachrichten).length + ' Nachrichten).'
+        + (u.warUngelesen ? ' War ungelesen – bei Bedarf in Instagram wieder auf ungelesen setzen.' : ''));
+    } else if (dazu) {
+      toast('Sammler: ' + dazu + ' weitere Nachricht(en) mitgelesen.');
+    }
+  }
+
+  // Die Datei fuer die Nachfass-Sitzung. Format bewusst schlicht und
+  // versioniert, damit der Leser auf der anderen Seite pruefen kann, was er
+  // vor sich hat.
+  function korbDatei() {
+    const unterhaltungen = Object.values(korbLaden()).map((u) => ({
+      tid: u.tid,
+      postfach: u.postfach,
+      taskId: u.taskId,
+      handle: u.handle,
+      status: u.status,
+      frist: u.due,
+      warUngelesen: u.warUngelesen,
+      erfasst: new Date(u.erfasst).toISOString(),
+      nachrichten: Object.entries(u.nachrichten || {})
+        .map(([id, n]) => ({ id, zeit: n.zeit ? new Date(n.zeit).toISOString() : '', von: n.von,
+          art: n.art, text: n.text || ART_ANZEIGE[n.art] || '' }))
+        .sort((a, b) => (a.zeit < b.zeit ? -1 : a.zeit > b.zeit ? 1 : 0)),
+    }));
+    return JSON.stringify({
+      format: 'nachfass-korb',
+      formatVersion: 1,
+      skript: VERSION,
+      exportiert: new Date().toISOString(),
+      eigenesKonto: eigenerHandle(),
+      unterhaltungen,
+    }, null, 2);
+  }
+
+  function korbExportieren() {
+    const z = korbZahlen();
+    if (!z.unterhaltungen) { toast('Der Sammler-Korb ist leer.'); return false; }
+    const inhalt = korbDatei();
+    const d = new Date();
+    const stempel = isoVonMs(d.getTime()) + '-' + String(d.getHours()).padStart(2, '0')
+      + String(d.getMinutes()).padStart(2, '0');
+    const a = document.createElement('a');
+    a.download = 'nachfass-korb-' + stempel + '.json';
+    const blobGeht = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      && typeof Blob !== 'undefined';
+    a.href = blobGeht
+      ? URL.createObjectURL(new Blob([inhalt], { type: 'application/json' }))
+      : 'data:application/json;charset=utf-8,' + encodeURIComponent(inhalt);
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      a.remove();
+      if (blobGeht) URL.revokeObjectURL(a.href);
+    }, 1000);
+    // Nach dem Export ist der Korb leer — er ist Durchgang, nicht Ablage.
+    korbSpeichern({});
+    sammlerGemeldet.clear();
+    toast('Korb exportiert: ' + z.unterhaltungen + ' Unterhaltung(en), ' + z.nachrichten
+      + ' Nachrichten. Der Korb ist jetzt leer.');
+    return true;
+  }
+
+  function korbLeeren() {
+    korbSpeichern({});
+    sammlerGemeldet.clear();
+    toast('Sammler-Korb geleert.');
   }
 
   function threadRows() {
@@ -4845,6 +5149,12 @@
       'Daten aus UpPromote, Meta und ClickUp nachziehen.');
     const pruefen = gruppe('Prüfen', 'Ändert nichts — stellt nur Fundlisten ins Panel.');
     const reparieren = gruppe('Reparieren', 'Schreibt in ClickUp. Vorher kurz überlegen.', 'schreibt');
+    // Eigene Gruppe, weil der Sammler weder holt noch prueft noch in ClickUp
+    // schreibt: er liest beim Durchklicken mit und gibt eine Datei heraus.
+    const sammler = gruppe('Nachfass-Sammler',
+      'Liest beim Öffnen überfälliger Unterhaltungen auf instagram.com den sichtbaren Verlauf mit. '
+      + 'Schreibt nichts in ClickUp. Der Korb leert sich beim Export, spätestens nach '
+      + KORB_TAGE + ' Tagen.');
     const einmalig = klappe('Einmalige Reparaturen',
       'Altlasten aus früheren Versionen. Schreibt ebenfalls in ClickUp.');
 
@@ -4877,6 +5187,11 @@
       if (blind) {
         teile.push(blind + ' Task(s) ohne Handle und ohne Mail — beim Zuordnen unsichtbar.');
       }
+      const korbStand = korbZahlen();
+      teile.push(korbStand.unterhaltungen
+        ? 'Sammler-Korb: ' + korbStand.unterhaltungen + ' Unterhaltung(en), '
+          + korbStand.nachrichten + ' Nachrichten.'
+        : 'Sammler-Korb: leer.');
       const offen = warteschlange().length;
       if (offen) teile.push(offen + ' Änderung(en) warten auf Übertragung.');
       hinweis.textContent = teile.join(' ');
@@ -4970,6 +5285,14 @@
         + 'darunter die letzte Nachricht plus 14 Tage. Tasks mit Frist bleiben unangetastet.'),
     );
 
+    sammler.k.append(
+      button('igfu-link', 'Korb exportieren', () => { korbExportieren(); standAnzeigen(); },
+        'Lädt die mitgelesenen Verläufe als Datei herunter (nachfass-korb-….json) und leert danach '
+        + 'den Korb. Die Datei ist für die Nachfass-Sitzung gedacht und wird dort nach dem Lesen gelöscht.'),
+      button('igfu-link', 'Korb leeren', () => { korbLeeren(); standAnzeigen(); },
+        'Verwirft alle mitgelesenen Verläufe, ohne sie zu exportieren.'),
+    );
+
     // Die drei hier sind Altlasten-Reparaturen aus frueheren Versionen. Am
     // 25.11.2026 im echten Bestand (362 Tasks) nachgezaehlt, rein lesend:
     //   Kennungen richtigstellen      8 Tasks
@@ -4997,7 +5320,7 @@
     );
 
     f.append(hinweis, listenLabel, tokenLabel, upLabel, metaLabel,
-      zugang.g, holen.g, pruefen.g, reparieren.g, einmalig.g);
+      zugang.g, holen.g, pruefen.g, reparieren.g, sammler.g, einmalig.g);
     f.standAnzeigen = standAnzeigen;
     standAnzeigen();
     return f;
@@ -7131,6 +7454,8 @@
   // Die Kontaktkarte der geoeffneten Unterhaltung nebenbei auslesen. Kostet nichts
   // und fuellt die fehlenden Handles waehrend der normalen Arbeit nach.
   setInterval(karteAuslesen, 3000);
+  // Der Nachfass-Sammler liest im selben Takt mit — nur bei Kandidaten.
+  setInterval(sammlerTakt, SAMMLER_TAKT);
   // Der Vorlagen-Knopf in der Verfassen-Zeile.
   setInterval(vlKnopfSetzen, 1500);
   // Die Leiste neben dem Namen und die Notizen am rechten Rand. Beide haengen

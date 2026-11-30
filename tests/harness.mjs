@@ -60,6 +60,10 @@ export async function starte({
   metaUnterhaltungen = null, // [{ id, username, zeit }] fuer die Conversations-API
   ig = null,               // [{ id, titel, vorschau, zeit, ungelesen, bild }] baut die Instagram-Liste
   igOffen = null,          // { tid, handle, titel } simuliert eine geoeffnete Unterhaltung
+  // Der Verlauf der geoeffneten Unterhaltung, fuer den Nachfass-Sammler:
+  // [{ id, zeit, fbid, von, text, typ, leer, geloescht }]. `leer` stellt eine
+  // Zeile nach, die Instagram (virtualisiert) gerade nicht zeichnet.
+  igVerlauf = null,
   kommentare = null,       // { '<taskId>': [{ text, wer, wann }] } Notizen an Tasks
   stati = null,            // [{ status, color, orderindex }] die Status der Liste
   vorlagen = null,         // [{ id, titel, text, wer }] legt die Liste „Standardnachrichten" an
@@ -134,8 +138,22 @@ export async function starte({
     + '<div><div role="textbox" contenteditable="true"></div></div>'
     + '<div role="button" aria-label="Foto"></div>'
     + '<div role="button" aria-label="Sticker"></div></div>';
+  // Eine Nachrichtenzeile, wie am 30.11.2026 vermessen: Datumstrenner als
+  // eigener Text, der Inhalt in [role="presentation"] div[dir="auto"], die
+  // Aktionssymbole mit aria-label „… message from <handle>" und unsichtbarem
+  // Titel, eine Reaktion als Knopf mit Emoji. Nur der Inhalt darf im Korb landen.
+  const igNachricht = (n) => '<div class="igmsg">' + (n.leer ? '' : (
+    '<div class="igmsg-innen">'
+    + '<span dir="auto">Mo 11:18</span>'
+    + (n.text ? '<div role="presentation"><span dir="auto"><div dir="auto">' + n.text + '</div></span></div>' : '')
+    + (n.bild ? '<img src="https://scontent.example/b.jpg">' : '')
+    + (n.von ? '<div aria-label="React to message from ' + n.von + '"><svg><title>React to message</title></svg></div>' : '')
+    + '<div role="button"><span><span>❤️</span></span></div>'
+    + '</div>')) + '</div>';
+  const igVerlaufHtml = igVerlauf
+    ? '<div role="main" id="igverlauf">' + igVerlauf.map(igNachricht).join('') + '</div>' : '';
   const igBody = '<body>' + igKopf + '<div id="igliste">' + (ig || []).map(igZeile).join('') + '</div>'
-    + igVerfassen + '</body>';
+    + igVerlaufHtml + igVerfassen + '</body>';
 
   const dom = new JSDOM(ig ? igBody : body, {
     // Der Partner-Ordner hat eine eigene Adressform, /direct/partnerships/t/…
@@ -243,6 +261,26 @@ export async function starte({
       memoizedProps: { threadRef: ref },
       stateNode: r, child: null, return: null, alternate: null,
     };
+  });
+
+  // Der Verlauf: currentMessageRef an der aeusseren Zeile, messageRef mit dem
+  // Inhaltstyp eine Ebene tiefer — so wie bei Instagram.
+  [...doc.querySelectorAll('.igmsg')].forEach((z, i) => {
+    const n = igVerlauf[i];
+    z['__reactFiber$test'] = {
+      memoizedProps: { currentMessageRef: {
+        __id: 'm' + i, id: n.id, timestamp_ms: String(n.zeit), sender_fbid: String(n.fbid || ''),
+        tombstone_reason: n.geloescht ? 'UNSENT' : null, __typename: 'SlideMessage' } },
+      stateNode: z, child: null, return: null, alternate: null,
+    };
+    const innen = z.querySelector('.igmsg-innen');
+    if (innen) {
+      innen['__reactFiber$test'] = {
+        memoizedProps: { messageRef: { id: n.id, sender_fbid: String(n.fbid || ''),
+          content: { __typename: n.typ || 'SlideMessageText', __id: 'c' + i } } },
+        stateNode: innen, child: null, return: z['__reactFiber$test'], alternate: null,
+      };
+    }
   });
 
   // jsdom kennt kein innerText. Ohne Ersatz zieht textContent alle Texte zu
