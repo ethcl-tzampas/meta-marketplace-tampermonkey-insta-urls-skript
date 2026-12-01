@@ -5697,6 +5697,44 @@ gruppe('Verläufe holen: Partner-Unterhaltung über die API, wenn Meta sie herau
   pruefe('Partner-Verlauf im Korb', u && u.postfach === 'partner', JSON.stringify(Object.keys(korbVon(store))));
 }
 
+// 10.8: Tag „verlauf-holen" holt einen Task unabhängig von der Frist.
+gruppe('Verläufe holen: Tag „verlauf-holen" holt auch einen Task mit späterer Frist');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE],
+    tasks: [sammelTask({ due: Date.now() + 14 * TAG_MS, tags: ['verlauf-holen'] })],
+    metaVerlaeufe: { normal: [{ id: 'k_7', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  pruefe('Verlauf im Korb', !!korbVon(store)['api:normal:k_7'], JSON.stringify(Object.keys(korbVon(store))));
+}
+
+gruppe('Verläufe holen: spätere Frist ohne Tag bleibt draußen');
+{
+  // Ohne Listenzeile: aus ihr leitet die Automatik sonst eine frühere Frist ab.
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [],
+    tasks: [sammelTask({ due: Date.now() + 14 * TAG_MS })],
+    metaVerlaeufe: { normal: [{ id: 'k_8', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  pruefe('Nichts im Korb', !korbVon(store)['api:normal:k_8'], JSON.stringify(Object.keys(korbVon(store))));
+}
+
+gruppe('Verläufe holen: Tag „verlauf-holen" übergeht keinen Endstatus');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE],
+    tasks: [sammelTask({ status: 'abgesagt', tags: ['verlauf-holen'] })],
+    metaVerlaeufe: { normal: [{ id: 'k_6', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  pruefe('Nichts im Korb', !korbVon(store)['api:normal:k_6'], JSON.stringify(Object.keys(korbVon(store))));
+}
+
 gruppe('Verläufe holen: abgelaufener Token fällt auf den Tab-Lauf zurück und steht in der Standzeile');
 {
   const { doc, w, store } = await starte({
@@ -5746,7 +5784,7 @@ gruppe('Verläufe holen: die Frage vor dem Start nennt Auswahl und Anzahl');
   await klickKnopf(w, doc, 'Fällige Verläufe holen');
   await warte(w, 600);
   const frage = (w.__fragen || [])[0] || '';
-  pruefe('Nennt die Auswahl', /Frist heute oder früher, kein Endstatus, keine Karteileiche/.test(frage), frage);
+  pruefe('Nennt die Auswahl', /Frist heute oder früher oder Tag „verlauf-holen", kein Endstatus, keine Karteileiche/.test(frage), frage);
   pruefe('Nennt die Zahl der fälligen Tasks', /Fällig sind 2 Task/.test(frage), frage);
   pruefe('Nennt die Zahl der Unterhaltungen', /Es werden 1 Unterhaltung\(en\) von 2 Task/.test(frage), frage);
   pruefe('Nennt die übersprungenen', /1 Task\(s\) ohne Instagram-Kennung/.test(frage), frage);
@@ -6042,6 +6080,40 @@ gruppe('KI-Antwort: „Verwerfen" nimmt den Tag ab');
   const weg = panel && [...panel.querySelectorAll('.igfu-ki button')].find((b) => b.textContent === 'Verwerfen');
   if (weg) { klick(w, weg); await warte(w, 600); }
   pruefe('DELETE auf den Tag', tagWeg(aufrufe), '');
+}
+
+// 10.8: „Fällige Verläufe holen" räumt den Tag ab, ohne dass Josia etwas öffnet.
+const kiMeta = (nachrichten) => starte({
+  speicher: MIT_META_SEITE,
+  ig: [SAMMEL_ZEILE],
+  tasks: [sammelTask({ tags: ['ki-entwurf'] })],
+  kommentare: { s1: [{ text: kiKommentar, wer: 'Josias Claude', wann: KI_ZEIT }] },
+  metaVerlaeufe: { normal: [{ id: 'k_9', username: 'zzz.sammel', nachrichten }], partner: [] },
+});
+
+gruppe('KI-Antwort: Verläufe holen über Meta nimmt den Tag ab, wenn danach geschrieben wurde (10.8)');
+{
+  const { doc, w, aufrufe, store } = await kiMeta([
+    { id: 'b1', zeit: KI_ZEIT - 100000, von: 'gegenueber', text: 'Paket ist da' },
+    { id: 'b2', zeit: KI_ZEIT + 100000, von: 'ich', text: 'Ganz eigener Text' },
+  ]);
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 5000);
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), JSON.stringify(aufrufe.filter((a) => a.methode === 'DELETE')));
+  const e = Object.values(erledigt(store));
+  pruefe('Entwurf als gesendet vermerkt', e.length === 1 && e[0].art === 'gesendet', JSON.stringify(erledigt(store)));
+  pruefe('Kein Tab-Lauf', !laufVon(store), JSON.stringify(laufVon(store)));
+}
+
+gruppe('KI-Antwort: Verläufe holen lässt den Tag stehen, wenn nur vorher geschrieben wurde');
+{
+  const { doc, w, aufrufe } = await kiMeta([
+    { id: 'b3', zeit: KI_ZEIT - 200000, von: 'ich', text: 'Vorher' },
+    { id: 'b4', zeit: KI_ZEIT + 100000, von: 'gegenueber', text: 'Danke!' },
+  ]);
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 5000);
+  pruefe('Kein DELETE', !tagWeg(aufrufe), '');
 }
 
 gruppe('KI-Antwort: ohne Trennzeile kein Entwurf');

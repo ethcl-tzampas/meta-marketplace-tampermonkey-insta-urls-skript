@@ -2024,6 +2024,13 @@ der Unterhaltung dieses Tasks abschickt, nimmt den Tag ab.**
   Verlauf eine eigene Nachricht nach dem neuesten Entwurf steht. Das greift nach
   einem Neuladen, bei einer vom Handy gesendeten Nachricht oder wenn der Entwurf
   hier schon erledigt war, der Tag aber noch dran ist.
+- **Sammellauf (10.8):** Josia öffnet keine Unterhaltungen von Hand. Nach
+  „Fällige Verläufe holen“ ruft das Skript `kiTagsAusKorb()` auf, und zwar nach
+  dem Meta-Weg sofort und nach dem Tab-Lauf an seinem Ende. Für jeden Task mit
+  dem Tag, zu dem der Korb eine eigene Nachricht (`von: ich`) enthält, lädt
+  es die Kommentare. Liegt die jüngste eigene Nachricht nach dem neuesten
+  Entwurf, geht der Tag ab (leise, mit einer Zahl in der Schlussmeldung), und
+  der Entwurf gilt als `gesendet`.
 - Doppelte Anfragen verhindert `kiTagLaeuft`. Nach einem Fehler wartet
   `kiTagFehler` fünf Minuten (`KI_TAG_PAUSE`), statt alle drei Sekunden neu zu
   versuchen und zu melden.
@@ -2161,7 +2168,7 @@ Josia selbst durchklickt.
 | Frage | Entscheidung |
 |---|---|
 | Wohin | Korb im GM-Speicher → Export als JSON-Datei. Nie nach ClickUp. |
-| Was | Nur Nachfass-Kandidaten: Task verbunden, `due` ≤ heute, kein Endstatus, keine Karteileiche (`nachfassKandidat()`). |
+| Was | Nur Nachfass-Kandidaten: Task verbunden, `due` ≤ heute **oder** Tag `verlauf-holen` (10.8, `TAG_VERLAUF_HOLEN`; setzt und entfernt die Nachfass-Sitzung, das Skript liest ihn nur), kein Endstatus, keine Karteileiche (`nachfassKandidat()`). |
 | Gelesen-Markierung | Nicht zu verhindern. Nur Hinweis, wenn die Zeile vorher ungelesen war. Kein Zurücksetzen, kein Ungelesen-Knopf (siehe 3b). |
 
 **Seitenaufbau, vermessen am 30.11.2026** an einer echten, bereits gelesenen
@@ -2310,8 +2317,8 @@ unbeaufsichtigter Lauf“ aus der Übergabe stammt nicht von ihm. Deshalb jetzt
   Standzeile, der Token nie.
 - `META_VERSION` geht von v21.0 auf v24.0. Graph-Versionen gelten rund zwei
   Jahre, v21.0 stammt vom Oktober 2024.
-- Die Rückfrage vor dem Tab-Lauf nennt die Auswahl („Frist heute oder früher,
-  kein Endstatus, keine Karteileiche, über alle Status“), die Zahl der fälligen
+- Die Rückfrage vor dem Tab-Lauf nennt die Auswahl („Frist heute oder früher
+  oder Tag verlauf-holen, kein Endstatus, keine Karteileiche, über alle Status“), die Zahl der fälligen
   Tasks, die Zahl der Unterhaltungen, die übersprungenen ohne Kennung und die
   ungefähre Dauer. Die Auswahl ist `nachfassKandidat()`. Sie entspricht dem
   „überfällig ohne Endstatus“ aus Phase 1 der Nachfass-Sitzung, ohne

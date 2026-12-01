@@ -639,7 +639,9 @@ Log-Eintrag am Task und, wo es passt, einen Entwurf. Gesendet wird nie etwas.
 **Wann mitgelesen wird.** Nur wenn alles zutrifft:
 
 - die Unterhaltung hängt an einem Task,
-- die Frist des Tasks ist heute oder früher,
+- die Frist des Tasks ist heute oder früher, **oder** der Task trägt den Tag
+  `verlauf-holen` (seit 10.8, gleich welche Frist; so fordert die
+  Nachfass-Sitzung gezielt Verläufe an, ohne dass du etwas öffnest),
 - der Task steht **nicht** auf einem Endstatus (abgesagt, keine antwort,
   beendet, ignore) und ist **keine** Karteileiche.
 
@@ -676,6 +678,10 @@ Einstellungen → Nachfass-Sammler. Der Knopf geht in zwei Stufen vor:
    und, nur als Zahlen, in der Export-Datei. Unterhaltungen, bei denen nichts
    mehr zu holen ist (Endstatus, Karteileiche, keine Frist), überspringt der
    Lauf ohne Wartezeit.
+
+**Du musst nichts von Hand öffnen.** Ein Druck auf „Fällige Verläufe holen“
+genügt. Seit 10.8 nimmt derselbe Knopf am Ende auch den Tag `ki-entwurf` bei
+den Personen ab, denen du seit dem Entwurf geschrieben hast.
 
 Der Knopf muss auf instagram.com/direct gedrückt werden, damit der Tab-Lauf
 starten kann. In der Business Suite holt er nur, was über die API kommt.
@@ -1168,8 +1174,10 @@ Skript nimmt den Tag wieder ab,
   abschickst**, per Enter oder mit dem Senden-Knopf. Ob das der Entwurf ist, eine
   Abwandlung oder ein ganz eigener Text, spielt keine Rolle. Einfügen allein
   ändert nichts.
-- wenn du die Unterhaltung öffnest und dort schon eine Nachricht von dir steht,
-  die nach dem Entwurf geschrieben wurde, etwa vom Handy aus.
+- wenn du einer Person seit dem Entwurf geschrieben hast, etwa vom Handy aus,
+  und danach „Fällige Verläufe holen“ läuft (seit 10.8). Öffnen musst du dafür
+  nichts. Die Schlussmeldung nennt, bei wie vielen Tasks der Tag abging. Öffnest
+  du eine solche Unterhaltung selbst, geht er ebenfalls ab.
 - bei „Verwerfen“, damit die Liste sich leert.
 
 Klappt das Entfernen nicht, etwa weil ClickUp nicht erreichbar ist, kommt

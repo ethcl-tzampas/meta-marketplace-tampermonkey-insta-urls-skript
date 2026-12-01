@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.7
+// @version      10.8
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -509,7 +509,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.7';
+  const VERSION = '10.8';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -4049,6 +4049,8 @@
     return direkt ? { task: direkt, ueber: 'kennung' } : null;
   }
 
+  const TAG_VERLAUF_HOLEN = 'verlauf-holen';
+
   function korbLaden() {
     const k = GM_getValue(KORB, null);
     const roh = k && typeof k === 'object' && k.unterhaltungen ? k.unterhaltungen : {};
@@ -4073,8 +4075,14 @@
 
   // Ein Kandidat im Sinne des Nachfassens. Dieselben Schranken wie ueberall:
   // Endstatus und Karteileiche fasst keine Automatik an, auch nicht lesend.
+  //
+  // Seit 10.8 zaehlt auch ein Task mit dem Tag „verlauf-holen", gleich welche
+  // Frist: So kann die Nachfass-Sitzung gezielt Verlaeufe anfordern (etwa
+  // einen Task mit Frist in zwei Wochen), ohne dass Josia etwas oeffnet. Den
+  // Tag setzt und entfernt die Nachfass-Sitzung; das Skript liest ihn nur.
   function nachfassKandidat(task) {
     if (!task || task.leiche || istEndstatus(task.status)) return false;
+    if ((task.tags || []).includes(TAG_VERLAUF_HOLEN)) return true;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(task.due || '')) return false;
     return task.due <= isoVonMs(Date.now());
   }
@@ -4635,7 +4643,11 @@
       l.ende = Date.now();
       laufSpeichern(l);
       laufAnzeigeSetzen();
-      toast('Nachfass-Lauf fertig. ' + laufZusammenfassung(l) + ' Jetzt unter Einstellungen den Korb exportieren.');
+      kiTagsAusKorb().then((ab) => {
+        toast('Nachfass-Lauf fertig. ' + laufZusammenfassung(l)
+          + (ab ? ' Tag „' + KI_TAG + '" bei ' + ab + ' Task(s) entfernt.' : '')
+          + ' Jetzt unter Einstellungen den Korb exportieren.');
+      });
       if (standAnzeigenGlobal) standAnzeigenGlobal();
       return;
     }
@@ -4694,6 +4706,10 @@
       }
       if (api.grund) teile.push('Meta-API nicht genutzt: ' + api.grund + '.');
       else if (api.partner && api.partner !== 'verfügbar') teile.push('Partner-Postfach über die API: ' + api.partner + '.');
+      if (api.geholt) {
+        const ab = await kiTagsAusKorb();
+        if (ab) teile.push('Tag „' + KI_TAG + '" bei ' + ab + ' Task(s) entfernt — dort hast du seit dem Entwurf geschrieben.');
+      }
       const { ziele, ohne } = laufZiele(api.rest);
       if (!ziele.length) {
         toast(teile.join(' ') + (ohne.length ? ' ' + ohne.length + ' Task(s) ohne Instagram-Kennung.' : '')
@@ -4706,8 +4722,8 @@
         return;
       }
       const frage = (teile.length ? teile.join(' ') + '\n\n' : '')
-        + 'Fällig sind ' + kandidaten.length + ' Task(s): Frist heute oder früher, kein Endstatus, '
-        + 'keine Karteileiche — über alle Status, nicht nur laufende Beziehungen.\n\n'
+        + 'Fällig sind ' + kandidaten.length + ' Task(s): Frist heute oder früher oder Tag „' + TAG_VERLAUF_HOLEN
+        + '", kein Endstatus, keine Karteileiche — über alle Status, nicht nur laufende Beziehungen.\n\n'
         + 'Es werden ' + ziele.length + ' Unterhaltung(en) von ' + api.rest.length + ' Task(s) geöffnet'
         + (ohne.length ? ' (' + ohne.length + ' Task(s) ohne Instagram-Kennung übersprungen)' : '')
         + ', nacheinander in diesem Tab, je ca. ' + Math.round(LAUF_PAUSE / 1000) + ' s — zusammen etwa '
@@ -8001,22 +8017,54 @@
   const kiTagFehler = new Map();   // taskId -> Zeitpunkt des Fehlers
   const KI_TAG_PAUSE = 300000;
 
-  function kiTagAbnehmen(taskId, warum) {
-    if (!taskId || kiTagLaeuft.has(taskId)) return;
-    if (Date.now() - (kiTagFehler.get(taskId) || 0) < KI_TAG_PAUSE) return;
+  // Gibt ein Promise zurueck: true = abgenommen. Mit leise=true keine
+  // Meldung je Task (Sammellauf, 10.8 — dort kommt eine Zusammenfassung).
+  function kiTagAbnehmen(taskId, warum, leise) {
+    if (!taskId || kiTagLaeuft.has(taskId)) return Promise.resolve(false);
+    if (Date.now() - (kiTagFehler.get(taskId) || 0) < KI_TAG_PAUSE) return Promise.resolve(false);
     kiTagLaeuft.add(taskId);
-    cuTagSetzen(taskId, KI_TAG, '', false)
+    return cuTagSetzen(taskId, KI_TAG, '', false)
       .then(() => {
         for (const t of alleTasks()) {
           if (t.taskId === taskId && Array.isArray(t.tags)) t.tags = t.tags.filter((x) => x !== KI_TAG);
         }
-        toast('Tag „' + KI_TAG + '" entfernt (' + warum + ').');
+        if (!leise) toast('Tag „' + KI_TAG + '" entfernt (' + warum + ').');
+        return true;
       })
       .catch((e) => {
         kiTagFehler.set(taskId, Date.now());
-        toast('Tag „' + KI_TAG + '" konnte nicht entfernt werden: ' + e.message);
+        if (!leise) toast('Tag „' + KI_TAG + '" konnte nicht entfernt werden: ' + e.message);
+        return false;
       })
       .finally(() => kiTagLaeuft.delete(taskId));
+  }
+
+  // Sammellauf (10.8): Josia oeffnet keine Unterhaltungen von Hand. Nach
+  // „Fällige Verläufe holen" (Meta-API und/oder Tab-Lauf) steht der Verlauf im
+  // Korb. Fuer jeden Task mit dem Tag gilt dieselbe Regel wie beim Oeffnen:
+  // eine eigene Nachricht nach dem neuesten Entwurf nimmt den Tag ab.
+  async function kiTagsAusKorb() {
+    const korb = korbLaden();
+    const letzteEigene = new Map();   // taskId -> juengste eigene Nachricht
+    for (const u of Object.values(korb)) {
+      if (!u || !u.taskId) continue;
+      for (const n of Object.values(u.nachrichten || {})) {
+        if (n && n.von === 'ich' && n.zeit > (letzteEigene.get(u.taskId) || 0)) letzteEigene.set(u.taskId, n.zeit);
+      }
+    }
+    let ab = 0;
+    for (const t of alleTasks()) {
+      if (t.leiche || !kiHatTag(t) || !letzteEigene.has(t.taskId)) continue;
+      let kommentare;
+      try { kommentare = await koKommentareLaden(t.taskId); } catch { continue; }
+      kiMerken(t.taskId, kommentare);
+      const neuester = (kiCache[t.taskId].entwuerfe || [])[0];
+      if (!neuester || !(letzteEigene.get(t.taskId) > neuester.wann)) continue;
+      kiErledigen(neuester.id, 'gesendet');
+      if (await kiTagAbnehmen(t.taskId, 'Nachricht gesendet', true)) ab += 1;
+      await pause(300);
+    }
+    return ab;
   }
 
   // Wird beim Druecken von Enter im Nachrichtenfeld oder beim Klick auf
