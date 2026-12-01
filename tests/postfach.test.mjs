@@ -5627,6 +5627,43 @@ gruppe('Verläufe holen: nach „Nein" startet kein Lauf');
   pruefe('Kein Lauf', !laufVon(store), JSON.stringify(laufVon(store)));
 }
 
+// 10.9: Der letzte Druck auf den Knopf wird festgehalten.
+gruppe('Verläufe holen: „Nein" wird als abgelehnt festgehalten und in der Standzeile genannt');
+{
+  const { doc, w, store } = await starte({ speicher: MIT_CLICKUP, ig: [SAMMEL_ZEILE], tasks: [sammelTask()] });
+  await warte(w, 300);
+  pruefe('Vorher: noch nicht gedrückt', /noch nicht gedrückt/.test(standzeile(doc)), standzeile(doc).slice(0, 400));
+  w.__antwort = false;
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 600);
+  const a = store.get('nachfass:abruf:v1') || {};
+  pruefe('Abruf vermerkt', a.kandidaten === 1 && a.tabLauf === 'abgelehnt' && a.metaGrund === 'kein Meta-Token', JSON.stringify(a));
+}
+
+gruppe('Verläufe holen: der Export enthält den letzten Abruf, ohne Token');
+{
+  const { doc, w } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    metaVerlaeufe: { normal: [{ id: 'k_4', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  let datei = null;
+  doc.addEventListener('click', (e) => {
+    const x = e.target && e.target.closest && e.target.closest('a[download]');
+    if (x) { e.preventDefault(); datei = x.getAttribute('href'); }
+  }, true);
+  await klickKnopf(w, doc, 'Korb exportieren');
+  await warte(w, 200);
+  let inhalt = null;
+  try { inhalt = JSON.parse(decodeURIComponent(datei.replace(/^data:[^,]*,/, ''))); } catch { /* bleibt null */ }
+  const a = inhalt && inhalt.letzterAbruf;
+  pruefe('letzterAbruf steht drin', a && a.kandidaten === 1 && a.metaGeholt === 1 && a.tabLauf === 'nicht nötig', JSON.stringify(a));
+  pruefe('Meta-Status steht drin', inhalt && inhalt.metaTokenHinterlegt === true && inhalt.metaStatus && inhalt.metaStatus.ok === true,
+    JSON.stringify(inhalt && inhalt.metaStatus));
+  pruefe('Kein Meta-Token in der Datei', datei && !/EAAG_geheim/.test(decodeURIComponent(datei)), '');
+}
+
 gruppe('Verläufe holen: über die Meta-API, Partner-Ordner ohne Berechtigung');
 {
   const { doc, w, store, aufrufe } = await starte({
@@ -5670,6 +5707,36 @@ gruppe('Verläufe holen: Meta ist einmal zu langsam — der zweite Versuch klapp
   await klickKnopf(w, doc, 'Fällige Verläufe holen');
   await warte(w, 8000);
   pruefe('Verlauf trotzdem über die API', !!korbVon(store)['api:normal:k_5'], JSON.stringify(Object.keys(korbVon(store))));
+}
+
+// 10.9: Meta bricht die Liste mit „Timeout" (400) ab — kleinere Seiten.
+gruppe('Verläufe holen: „Timeout" von Meta führt zu kleineren Seiten statt zum Abbruch');
+{
+  const { doc, w, store, aufrufe } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    fehler: (m, p, url) => (p === 'META' && /conversations/.test(url || '') && /limit=(10|25)/.test(url) ? 'zeit400' : null),
+    metaVerlaeufe: { normal: [{ id: 'k_10', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 12000);
+  pruefe('Verlauf trotzdem über die API', !!korbVon(store)['api:normal:k_10'], JSON.stringify(Object.keys(korbVon(store))));
+  pruefe('Mit kleinerer Seite abgefragt', aufrufe.some((a) => /conversations.*limit=5/.test(a.pfad)), '');
+  const st = store.get('meta:status:v1') || {};
+  pruefe('Token gilt als funktionierend', st.ok === true, JSON.stringify(st));
+}
+
+gruppe('Verläufe holen: „Timeout" bei Code 190 bleibt ein Token-Fehler');
+{
+  const { doc, w, store } = await starte({
+    speicher: MIT_META_SEITE, ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+    fehler: (m, p) => (p === 'META' ? 'abgelaufen' : null),
+    metaVerlaeufe: { normal: [{ id: 'k_11', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  });
+  w.__antwort = false;
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 3000);
+  const st = store.get('meta:status:v1') || {};
+  pruefe('Als ungültig gemeldet', st.ok === false && /ungültig oder abgelaufen/.test(st.grund), JSON.stringify(st));
 }
 
 gruppe('Verläufe holen: mehr als 20 Nachrichten werden als gekürzt markiert');

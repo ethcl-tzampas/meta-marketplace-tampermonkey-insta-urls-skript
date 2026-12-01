@@ -2223,6 +2223,28 @@ Unterhaltung, nur Struktur, keine Inhalte notiert:
   zu warten. Landet Instagram ohne Kennung in der Adresse, etwa bei einer
   veralteten Kennung, zählt das als „Unterhaltung nicht gefunden“ und hält den
   Lauf nicht mehr an.
+- **Meta-„Timeout“ (10.9).** Am 01.12.2026 brach Meta schon die erste Seite der
+  Unterhaltungsliste (25 je Seite, mit Teilnehmern) serverseitig ab: HTTP 400,
+  Text „Timeout“. Der Token war in Ordnung (kein Code 190). `metaRequest()`
+  stuft 400 mit „Timeout“, „reduce the amount of data“ oder „unknown error“ bzw.
+  Code 1, 2, -2 jetzt als wiederholbar ein („zu groß“).
+  `metaOrdnerUnterhaltungen()` beginnt mit 10 je Seite (`META_SEITEN`) und
+  geht bei einem solchen Fehler auf 5, dann 2 herunter. Bricht Meta mitten im
+  Blättern trotzdem ab, bleibt das bis dahin Geholte erhalten
+  (`unvollstaendig` in Meldung und `letzterAbruf.metaUnvollstaendig`), der
+  Rest geht in den Tab-Lauf.
+- **Letzter Abruf (10.9).** Jeder Druck auf „Fällige Verläufe holen“ landet in
+  `nachfass:abruf:v1`: Zeitpunkt, Zahl der Kandidaten, `metaGeholt`,
+  `metaGrund`, `metaPartner`, `tabZiele`, `ohneKennung` und `tabLauf`
+  (`gestartet`, `abgelehnt`, `nicht nötig`, `keine Kandidaten`,
+  `nicht gestartet (nicht auf instagram.com)` oder `Fehler: …`). Das steht in
+  der Standzeile und in der Export-Datei als `letzterAbruf`, dazu
+  `metaTokenHinterlegt` (nur ja/nein) und `metaStatus`. Anlass: Am 01.12.2026
+  enthielt ein Export nur sechs Unterhaltungen, alle beim Öffnen mitgelesen,
+  und `letzterLauf` war leer. Ob der Knopf gedrückt, Meta leer geblieben oder
+  der Tab-Lauf abgelehnt worden war, ließ sich nicht mehr feststellen.
+  Sind beim Drücken noch keine Tasks aus ClickUp geladen, sagt die Meldung das,
+  statt „Keine fälligen Tasks“.
 - `sammelText()` entfernt elfstellige Zahlen (§ 139b Abs. 2 AO, Steuer-ID) und
   IBAN-Muster, kürzt auf 4000 Zeichen.
 - Höchstens 400 Nachrichten je Unterhaltung, die ältesten fallen heraus.

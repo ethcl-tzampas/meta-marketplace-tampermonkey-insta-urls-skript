@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.8
+// @version      10.9
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -509,7 +509,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.8';
+  const VERSION = '10.9';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -765,6 +765,14 @@
           }
           if (a.status === 429) return fehler('Meta-Limit erreicht.', 'wiederholbar');
           if (a.status >= 500) return fehler('Meta antwortet gerade nicht.', 'wiederholbar');
+          // Meta bricht zu grosse Abfragen serverseitig ab und meldet das als
+          // 400 mit „Timeout" bzw. „Please reduce the amount of data" (am
+          // 01.12.2026 bei der Unterhaltungsliste). Das ist kein Token-Problem:
+          // mit kleineren Seiten geht es (metaOrdnerUnterhaltungen).
+          if (k && k.error && (/timeout|reduce the amount of data|unknown error/i.test(String(k.error.message || ''))
+            || [1, 2, -2].includes(Number(k.error.code)))) {
+            return fehler('Meta hat die Abfrage abgebrochen (zu groß).', 'wiederholbar');
+          }
           if (a.status < 200 || a.status >= 300) return fehler('Meta meldet Fehler ' + a.status + '.');
           if (!k) return fehler('Antwort von Meta war nicht lesbar.');
           erfuellen(k);
@@ -4312,6 +4320,13 @@
         const l = laufStand();
         return l && l.gruende ? { ziele: l.ziele.length, gruende: l.gruende, ohneKennung: l.ohne || 0 } : null;
       })(),
+      // Der letzte Druck auf „Fällige Verläufe holen" (10.9), nur Zahlen.
+      letzterAbruf: (() => {
+        const a = GM_getValue(ABRUF, null);
+        return a && a.wann ? Object.assign({}, a, { wann: new Date(a.wann).toISOString() }) : null;
+      })(),
+      metaTokenHinterlegt: !!metaToken(),
+      metaStatus: GM_getValue(META_STATUS, null),
       unterhaltungen,
     }, null, 2);
   }
@@ -4406,21 +4421,37 @@
     }
   }
 
+  // Seitengroessen fuer die Unterhaltungsliste. Meta brach am 01.12.2026
+  // schon die erste Seite mit 25 ab („Timeout", 400). Gelingt eine Seite
+  // nicht, geht es mit der naechstkleineren weiter (10.9).
+  const META_SEITEN = [10, 5, 2];
+
+  // Gibt zurueck, was sich holen liess: { liste, unvollstaendig }. Bricht
+  // Meta mitten im Blaettern ab, bleibt das bis dahin Geholte erhalten.
   async function metaOrdnerUnterhaltungen(ordner) {
     const raus = [];
+    let stufe = 0;
+    const mitGroesse = (p) => p.replace(/([?&]limit=)\d+/, '$1' + META_SEITEN[stufe]);
     let pfad = '/' + encodeURIComponent(metaSeite()) + '/conversations?platform=instagram'
       + (ordner ? '&folder=' + encodeURIComponent(ordner) : '')
-      // 25 statt 50 je Seite: kleinere Antworten, weniger Zeitueberschreitungen.
-      + '&fields=participants,updated_time&limit=25';
-    for (let runde = 0; runde < 40; runde++) {
-      const d = await metaMitWiederholung(pfad);
+      + '&fields=participants,updated_time&limit=' + META_SEITEN[0];
+    for (let runde = 0; runde < 200; runde++) {
+      let d;
+      try {
+        d = await metaMitWiederholung(mitGroesse(pfad));
+      } catch (e) {
+        if (!e.wiederholbar) throw e;
+        if (stufe < META_SEITEN.length - 1) { stufe += 1; await pause(META_PAUSE); runde -= 1; continue; }
+        if (raus.length) return { liste: raus, unvollstaendig: e.message };
+        throw e;
+      }
       for (const u of d.data || []) raus.push(u);
       const weiter = d.paging && d.paging.next;
       if (!weiter || !(d.data || []).length) break;
       pfad = weiter;
       await pause(META_PAUSE);
     }
-    return raus;
+    return { liste: raus, unvollstaendig: '' };
   }
 
   // Art einer Nachricht aus der API. Text hat Vorrang; Anhaenge nur als Art.
@@ -4478,7 +4509,13 @@
       sag('Frage Meta ab: ' + (ordner ? 'Partner-Postfach' : 'normales Postfach') + ' …');
       let liste;
       try {
-        liste = await metaOrdnerUnterhaltungen(ordner);
+        const r = await metaOrdnerUnterhaltungen(ordner);
+        liste = r.liste;
+        if (r.unvollstaendig) {
+          ergebnis.unvollstaendig = (ergebnis.unvollstaendig ? ergebnis.unvollstaendig + ' ' : '')
+            + (ordner ? 'Partner-Postfach' : 'Normales Postfach') + ' nur teilweise (' + liste.length
+            + ' Unterhaltungen): ' + r.unvollstaendig;
+        }
       } catch (e) {
         if (!ordner) {
           // Ohne den normalen Ordner ist der Token selbst das Problem.
@@ -4692,31 +4729,59 @@
 
   // Der Knopf im Panel: erst Meta, dann fuer den Rest der Tab-Lauf.
   let holtLaeuft = false;
+  // Was beim letzten Druck auf den Knopf passierte (10.9). Ohne das liess
+  // sich am 01.12.2026 nicht klaeren, warum ein Export nur sechs
+  // Unterhaltungen enthielt: Knopf nicht gedrueckt, Meta leer, Tab-Lauf
+  // abgelehnt? Steht in der Standzeile und in der Export-Datei, nur Zahlen.
+  const ABRUF = 'nachfass:abruf:v1';
+  function abrufMerken(a) { GM_setValue(ABRUF, Object.assign({ wann: Date.now() }, a)); }
+  function abrufText() {
+    const a = GM_getValue(ABRUF, null);
+    if (!a || !a.wann) return '„Fällige Verläufe holen" wurde noch nicht gedrückt.';
+    return 'Letztes „Fällige Verläufe holen" (' + datumKurz(a.wann) + '): ' + a.kandidaten + ' Kandidat(en), Meta '
+      + (a.metaGrund ? 'nicht genutzt (' + a.metaGrund + ')' : a.metaGeholt + ' Verläufe') + ', Tab-Lauf: ' + a.tabLauf + '.';
+  }
+
   async function faelligeVerlaeufeHolen() {
     if (holtLaeuft) return;
     holtLaeuft = true;
+    const abruf = { kandidaten: 0, metaGeholt: 0, metaGrund: '', metaPartner: '', tabZiele: 0, ohneKennung: 0, tabLauf: 'nicht nötig' };
     try {
       const kandidaten = laufKandidaten();
-      if (!kandidaten.length) { toast('Keine fälligen Tasks.'); return; }
+      abruf.kandidaten = kandidaten.length;
+      if (!kandidaten.length) {
+        abruf.tabLauf = 'keine Kandidaten';
+        toast(alleTasks().length ? 'Keine fälligen Tasks.'
+          : 'Noch keine Tasks aus ClickUp geladen — in ein paar Sekunden noch einmal drücken.');
+        return;
+      }
       const api = await verlaeufeUeberMeta(kandidaten, toast);
+      abruf.metaGeholt = api.geholt;
+      abruf.metaGrund = api.grund || '';
+      abruf.metaPartner = api.partner || '';
+      abruf.metaUnvollstaendig = api.unvollstaendig || '';
       const teile = [];
       if (api.geholt) {
         teile.push('Meta: ' + api.geholt + ' Verläufe (' + api.nachrichten + ' Nachrichten'
           + (api.abgeschnitten ? ', ' + api.abgeschnitten + ' auf 20 gekürzt' : '') + ').');
       }
       if (api.grund) teile.push('Meta-API nicht genutzt: ' + api.grund + '.');
+      if (api.unvollstaendig) teile.push(api.unvollstaendig);
       else if (api.partner && api.partner !== 'verfügbar') teile.push('Partner-Postfach über die API: ' + api.partner + '.');
       if (api.geholt) {
         const ab = await kiTagsAusKorb();
         if (ab) teile.push('Tag „' + KI_TAG + '" bei ' + ab + ' Task(s) entfernt — dort hast du seit dem Entwurf geschrieben.');
       }
       const { ziele, ohne } = laufZiele(api.rest);
+      abruf.tabZiele = ziele.length;
+      abruf.ohneKennung = ohne.length;
       if (!ziele.length) {
         toast(teile.join(' ') + (ohne.length ? ' ' + ohne.length + ' Task(s) ohne Instagram-Kennung.' : '')
           + ' Kein Tab-Lauf nötig.');
         return;
       }
       if (!isIG()) {
+        abruf.tabLauf = 'nicht gestartet (nicht auf instagram.com)';
         toast(teile.join(' ') + ' Für die übrigen ' + ziele.length + ' Unterhaltung(en) den Knopf auf '
           + 'instagram.com/direct drücken — der Tab-Lauf öffnet sie dort.');
         return;
@@ -4729,10 +4794,16 @@
         + ', nacheinander in diesem Tab, je ca. ' + Math.round(LAUF_PAUSE / 1000) + ' s — zusammen etwa '
         + Math.max(1, Math.round(ziele.length * LAUF_PAUSE / 60000)) + ' Minuten. Das Skript liest mit. '
         + 'Die Unterhaltungen gelten danach bei Instagram als gelesen. Starten?';
-      if (!window.confirm(frage)) { toast('Tab-Lauf nicht gestartet.'); return; }
+      if (!window.confirm(frage)) { abruf.tabLauf = 'abgelehnt'; toast('Tab-Lauf nicht gestartet.'); return; }
+      abruf.tabLauf = 'gestartet';
+      abrufMerken(abruf);
       laufStarten(ziele, ohne);
+    } catch (e) {
+      abruf.tabLauf = 'Fehler: ' + e.message;
+      toast('Fällige Verläufe holen: ' + e.message);
     } finally {
       holtLaeuft = false;
+      if (abruf.tabLauf !== 'gestartet') abrufMerken(abruf);
     }
   }
 
@@ -5673,6 +5744,7 @@
       // funktioniert hatte.
       const ms = metaStatusText();
       if (metaToken() && ms) teile.push(ms);
+      teile.push(abrufText());
       const funde = GM_getValue(META_FUNDE, null);
       if (funde && funde.liste) teile.push(funde.liste.length + ' Handles von Meta.');
       // Die Luecke steht immer da, auch wenn sie null ist: „nichts offen" ist

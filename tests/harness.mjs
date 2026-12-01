@@ -46,7 +46,7 @@ export async function starte({
   speicher = {},
   tasks = [],
   tags = [TAG],            // im Space vorhandene Tags
-  fehler = null,           // (methode, pfad) => 'netz'|'limit'|'token'|'weg'|'ungueltig'|null
+  fehler = null,           // (methode, pfad, url) => 'netz'|'limit'|'token'|'weg'|'ungueltig'|'zeit400'|null
   // (methode, pfad) => Millisekunden. Normalerweise antwortet der Pruefstand
   // sofort; damit laesst sich eine Anfrage bremsen. Gebraucht wird das, um zwei
   // Laeufe wirklich zu ueberlappen: ohne Verzoegerung ist das Anlegen schon
@@ -370,13 +370,17 @@ export async function starte({
   const antwort = (methode, url, data) => {
     if (url.startsWith('https://graph.facebook.com')) {
       aufrufe.push({ methode, pfad: 'META' + url.replace(/^https:\/\/graph\.facebook\.com\/v[0-9.]+/, ''), data: null });
-      const f = fehler && fehler(methode, 'META');
+      const f = fehler && fehler(methode, 'META', url);
       if (f === 'token') return { status: 401, responseText: JSON.stringify({ error: { message: 'Invalid OAuth token' } }) };
       // So meldet Meta einen abgelaufenen Token wirklich: 400 mit Code 190.
       if (f === 'abgelaufen') {
         return { status: 400, responseText: JSON.stringify({ error: { message: 'Session has expired', type: 'OAuthException', code: 190 } }) };
       }
       if (f === 'netz') return { netz: true };
+      // So bricht Meta eine zu grosse Abfrage ab (01.12.2026, 10.9).
+      if (f === 'zeit400') {
+        return { status: 400, responseText: JSON.stringify({ error: { message: 'Timeout', type: 'OAuthException', code: -2 } }) };
+      }
       // Ein Seiten-Token kennt seine Seite: /me liefert ihre ID (10.4).
       if (/\/me\?/.test(url)) return { status: 200, responseText: JSON.stringify({ id: PAGE, name: 'Tzampas Food' }) };
       // Verlaeufe (10.3): Nachrichten einer Unterhaltung und der Partner-Ordner.

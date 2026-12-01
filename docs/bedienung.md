@@ -679,6 +679,11 @@ Einstellungen → Nachfass-Sammler. Der Knopf geht in zwei Stufen vor:
    mehr zu holen ist (Endstatus, Karteileiche, keine Frist), überspringt der
    Lauf ohne Wartezeit.
 
+**Was beim letzten Mal passiert ist (seit 10.9)**, steht in der Standzeile des
+Panels: „Letztes ‚Fällige Verläufe holen‘ (…): N Kandidat(en), Meta …,
+Tab-Lauf: gestartet / abgelehnt / …“. Dieselben Zahlen stehen in der
+Export-Datei.
+
 **Du musst nichts von Hand öffnen.** Ein Druck auf „Fällige Verläufe holen“
 genügt. Seit 10.8 nimmt derselbe Knopf am Ende auch den Tag `ki-entwurf` bei
 den Personen ab, denen du seit dem Entwurf geschrieben hast.
