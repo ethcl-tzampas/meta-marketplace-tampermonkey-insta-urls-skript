@@ -6067,6 +6067,81 @@ const enter = (w, doc) => doc.querySelector('div[role="textbox"]')
   .dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 const tagWeg = (aufrufe) => aufrufe.some((a) => a.methode === 'DELETE' && a.pfad === '/task/s1/tag/ki-entwurf');
 
+// 11.3: der offene Entwurf steht beim Oeffnen schon im Feld — nur ins leere
+// Feld, je Unterhaltung und Fassung einmal, nie waehrend eines Laufs.
+const KI_VERLAUF_ALT = [
+  { id: 'a1', zeit: KI_ZEIT - 500000, fbid: '900000000000111', von: 'zzz.sammel', text: 'Paket ist da!' },
+];
+const kiFeld = (doc) => doc.querySelector('div[role="textbox"]').textContent;
+const kiAuto = (store) => store.get('ki:auto:v1') || {};
+
+gruppe('KI-Antwort: steht beim Öffnen schon im leeren Feld (11.3)');
+{
+  const { doc, w, store, aufrufe } = await kiStart({ tasks: [sammelTask({ tags: ['ki-entwurf'] })], igVerlauf: KI_VERLAUF_ALT });
+  await warte(w, 6000);
+  pruefe('Genau der Entwurfstext steht im Feld', kiFeld(doc) === KI_TEXT, JSON.stringify(kiFeld(doc)));
+  pruefe('Hinweis „prüfen und senden"', /KI-Entwurf eingefügt – prüfen und senden/.test(doc.getElementById('igfu-toast')?.textContent || ''),
+    doc.getElementById('igfu-toast')?.textContent);
+  pruefe('Je Unterhaltung und Fassung vermerkt', Object.keys(kiAuto(store)).length === 1, JSON.stringify(kiAuto(store)));
+  pruefe('Tag bleibt beim Einfügen', !tagWeg(aufrufe), '');
+  pruefe('Entwurf nicht erledigt', Object.keys(erledigt(store)).length === 0, JSON.stringify(erledigt(store)));
+  pruefe('Kein Kommentar und keine Tag-Änderung am Task',
+    !aufrufe.some((a) => a.methode !== 'GET' && /comment|^\/task\/s1\/tag\//.test(a.pfad)),
+    JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  // Gelöscht bleibt gelöscht.
+  doc.querySelector('div[role="textbox"]').textContent = '';
+  await warte(w, 4000);
+  pruefe('Nach dem Löschen nicht wieder eingefügt', kiFeld(doc) === '', JSON.stringify(kiFeld(doc)));
+  // Senden vergleicht weiter mit dem Entwurf (Lern-Erfassung).
+  doc.querySelector('div[role="textbox"]').textContent = KI_TEXT;
+  enter(w, doc);
+  await warte(w, 800);
+  const antwort = aufrufe.find((a) => a.methode === 'POST' && /\/reply$/.test(a.pfad));
+  const fassung = (antwort && antwort.data && antwort.data.comment_text) || '';
+  pruefe('Gesendete Fassung „unverändert" abgelegt', /^Gesendete Fassung · \S+ · unverändert\n---\n/.test(fassung), JSON.stringify(fassung));
+  pruefe('Tag nach dem Senden weg', tagWeg(aufrufe), '');
+}
+
+gruppe('KI-Antwort: angefangener Text im Feld bleibt unangetastet (11.3)');
+{
+  const { doc, w, store } = await kiStart({ igVerlauf: KI_VERLAUF_ALT });
+  doc.querySelector('div[role="textbox"]').textContent = 'Mein eigener Anfang';
+  await warte(w, 6000);
+  pruefe('Feld unverändert', kiFeld(doc) === 'Mein eigener Anfang', JSON.stringify(kiFeld(doc)));
+  pruefe('Nichts vermerkt', Object.keys(kiAuto(store)).length === 0, JSON.stringify(kiAuto(store)));
+}
+
+gruppe('KI-Antwort: schon beantwortet — nichts eingefügt (11.3)');
+{
+  const { doc, w } = await kiStart({ igVerlauf: [...KI_VERLAUF_ALT,
+    { id: 'a2', zeit: KI_ZEIT + 600000, fbid: '900000000000222', von: 'tzampasfood', text: 'Schon erledigt.' }] });
+  await warte(w, 6000);
+  pruefe('Feld leer', kiFeld(doc) === '', JSON.stringify(kiFeld(doc)));
+}
+
+gruppe('KI-Antwort: vom Nachfass-Lauf geöffnet — nichts eingefügt (11.3)');
+{
+  const { doc, w, store } = await kiStart({
+    igVerlauf: KI_VERLAUF_ALT,
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, ziele: [{ tid: SAMMEL_TID, taskId: 's1' }], i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0 } },
+  });
+  await warte(w, 8000);
+  pruefe('Feld leer', kiFeld(doc) === '', JSON.stringify(kiFeld(doc)));
+  pruefe('Nichts vermerkt', Object.keys(kiAuto(store)).length === 0, JSON.stringify(kiAuto(store)));
+}
+
+gruppe('KI-Antwort: per Menü schon eingefügt — kein zweites Mal (11.3)');
+{
+  const { doc, w, store } = await kiStart({ igVerlauf: KI_VERLAUF_ALT });
+  await warte(w, 6000);
+  const eingefuegt = store.get('ki:eingefuegt:v1') || {};
+  pruefe('Als eingefügt vermerkt (Menü zeigt „eingefügt")', Object.keys(eingefuegt).length === 1, JSON.stringify(eingefuegt));
+  const panel = await vlAuf(w, doc);
+  const ki = panel && panel.querySelector('.igfu-ki');
+  pruefe('Menü-Eintrag sagt „eingefügt"', ki && /eingefügt/.test(ki.textContent), ki && ki.textContent);
+}
+
+
 gruppe('KI-Antwort: Senden mit Enter nimmt den Tag „ki-entwurf" ab');
 {
   const { doc, w, aufrufe, serverTasks } = await kiMitTag();

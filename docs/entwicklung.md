@@ -1999,6 +1999,35 @@ keinen Fall gelöscht werden, erst wenn er abgeschickt wurde.“). Vermerkt wird
 nur lokal `ki:eingefuegt:v1`, und angezeigt wird „eingefügt …, noch nicht
 gesendet“.
 
+**Beim Öffnen gleich ins Feld (11.3, `kiAutoTakt()`, jede Sekunde).** Josia am
+02.12.2026: Der Entwurf soll beim Öffnen schon im Nachrichtenfeld stehen,
+zusätzlich zum Menü-Eintrag. Eingefügt wird über denselben Weg wie beim Klick
+(`vlEinsetzen()`, Einfüge-Ereignis für Lexical). Bedingungen, alle zugleich:
+- Die Unterhaltung ist seit mindestens `KI_AUTO_RUHE` (2,5 s) offen, der Tab
+  sichtbar, das Feld leer (`kiFeldLeer()`), der Verlauf sichtbar
+  (`igNachrichtenLesen()` nicht leer). Direkt davor läuft
+  `kiGesendetPruefen()`; ist der Entwurf damit erledigt, passiert nichts.
+- Kein Lauf: weder `nachfass:lauf:v1` aktiv noch `laufUnterwegs`,
+  `holtLaeuft` oder `laeuftDurchlauf`. Jede Kennung, die während eines Laufs
+  offen war oder mit aktivem Lauf geladen wurde, landet in `kiAutoGesperrt` und
+  bleibt für diese Seite gesperrt. Sonst bliebe nach dem Tageslauf in jeder
+  geöffneten Unterhaltung ein ungesendeter Entwurf stehen (Instagram behält
+  ihn je Unterhaltung).
+- Höchstens einmal je Kommentar und Kennung (`ki:auto:v1`,
+  Schlüssel `<kommentarId>|<tid>`), vermerkt **vor** dem Einfügen. Gelöschter
+  Text kommt so nicht wieder. War der Entwurf schon per Menü eingefügt
+  (`ki:eingefuegt:v1`), unterbleibt es ebenfalls.
+- Danach wie beim Klick: `ki:eingefuegt:v1` und die Einfügung je Kennung in
+  `kiEinfuegungen` (seit 11.3 eine Map statt einer Variablen, weil nacheinander
+  mehrere Unterhaltungen gefüllt werden). Beim Senden vergleicht
+  `kiSendenErkannt()` also wie bisher mit dem Entwurf (Abschnitt 9g). Tag und
+  Vermerk bleiben bis zum Senden.
+- Nach 800 ms wird geprüft, ob Text im Feld steht und der Senden-Knopf
+  (`kiSendenKnopf()`, „Send“/„Senden“ nahe der Verfassen-Zeile) aktiv ist.
+  Meldung: „KI-Entwurf eingefügt – prüfen und senden“, sonst ein Hinweis.
+- Nur instagram.com, denn `kiTaskJetzt()` und das Vorlagen-Menü gibt es nur
+  dort. Beide Postfächer (`IG_OFFEN` mit und ohne `partnerships/`).
+
 **Gesendet erkennen** (`kiGesendetPruefen()`, alle 3 s): Gelesen wird der
 sichtbare Verlauf (`igNachrichtenLesen()`). Seit 10.7 genügt **eine eigene
 Nachricht** mit `zeit` **nach** dem Kommentar, gleich welchen Inhalts: Josia hat

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.1
+// @version      11.3
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.1';
+  const VERSION = '11.3';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -8242,7 +8242,11 @@
   // Oeffnen der Unterhaltung, wenn im Verlauf eine eigene Nachricht *nach*
   // dem Entwurf steht — etwa nach einem Neuladen oder vom Handy gesendet.
   const KI_TAG = 'ki-entwurf';
-  let kiEinfuegung = null;   // { tid, taskId, id, text } — zuletzt eingefuegt
+  // Je Unterhaltung der zuletzt eingefuegte Entwurf: { tid, taskId, id, text }.
+  // Seit 11.3 je Kennung: Das Einfuegen beim Oeffnen (kiAutoTakt) fuellt
+  // nacheinander mehrere Unterhaltungen, und Instagram behaelt den
+  // ungesendeten Text je Unterhaltung.
+  const kiEinfuegungen = new Map();
   const kiTagLaeuft = new Set();
 
   const kiHatTag = (task) => !!task && (task.tags || []).includes(KI_TAG);
@@ -8309,9 +8313,9 @@
     const text = feld ? String(feld.innerText || feld.textContent || '') : '';
     if (!text.trim()) return;
     const m = IG_OFFEN.exec(location.pathname);
-    const e = kiEinfuegung;
-    kiEinfuegung = null;
     if (!m) return;
+    const e = kiEinfuegungen.get(m[2]) || null;
+    kiEinfuegungen.delete(m[2]);
     const task = kiTaskJetzt();
     if (!task) return;
     // Der offene Entwurf ist damit erledigt — er steht nicht mehr unter Vorlagen.
@@ -8486,7 +8490,7 @@
       e[d.id] = Date.now();
       GM_setValue(KI_EINGEFUEGT, e);
       const m = IG_OFFEN.exec(location.pathname);
-      kiEinfuegung = { tid: m ? m[2] : '', taskId: task.taskId, id: d.id, text: d.text };
+      if (m) kiEinfuegungen.set(m[2], { tid: m[2], taskId: task.taskId, id: d.id, text: d.text });
       vlSchliessen();
       vlEinsetzen(d.text);
     });
@@ -8495,12 +8499,109 @@
     weg.addEventListener('click', (e) => {
       e.stopPropagation();
       kiErledigen(d.id, 'verworfen');
-      if (kiEinfuegung && kiEinfuegung.id === d.id) kiEinfuegung = null;
+      for (const [tid, x] of kiEinfuegungen) if (x.id === d.id) kiEinfuegungen.delete(tid);
       kiTagAbnehmen(task.taskId, 'KI-Antwort verworfen');
       vlListe(panel, filter);
     });
     box.append(mitte, weg);
     return box;
+  }
+
+  // ---- KI-Entwurf beim Oeffnen gleich ins Feld (11.3) ----
+  //
+  // Josia am 02.12.2026: Oeffnet er eine Unterhaltung mit offenem KI-Entwurf,
+  // steht der Text schon im Nachrichtenfeld — er muss nur noch pruefen und
+  // senden. Zusaetzlich zum Eintrag im Vorlagen-Menue, gleicher Einfuege-Weg
+  // (vlEinsetzen). Gesendet wird nie vom Skript.
+  //
+  // Regeln:
+  //   - nur ins *leere* Feld; vorhandener Text bleibt unangetastet
+  //   - je Unterhaltung und Entwurfsfassung (Kommentar) hoechstens einmal —
+  //     loescht Josia den Text, kommt er nicht wieder
+  //   - nicht, wenn der Entwurf schon per Menue eingefuegt war
+  //   - nicht waehrend des Tab-Laufs / Tageslaufs, „Fällige Verläufe holen"
+  //     oder eines Durchlaufs, und nicht in der Unterhaltung, die ein Lauf
+  //     geoeffnet hat — sonst bleiben ueberall Entwuerfe in Instagram stehen
+  //   - erst wenn der Verlauf sichtbar ist und kiGesendetPruefen gelaufen ist,
+  //     damit ein schon beantworteter Entwurf nicht mehr eingefuegt wird
+  // Der Vermerk und der Tag „ki-entwurf" bleiben bis zum Senden (wie beim
+  // Menue); die gesendete Fassung wird wie bisher mit dem Entwurf verglichen.
+  const KI_AUTO = 'ki:auto:v1';    // { [kommentarId + '|' + tid]: wann }
+  const KI_AUTO_RUHE = 2500;       // so lange muss die Unterhaltung offen sein
+  const kiAutoGesperrt = new Set();   // Kennungen, die ein Lauf geoeffnet hat
+  let kiAutoTid = '';
+  let kiAutoSeit = 0;
+  let kiAutoLaeuft = false;
+  {
+    // Die Seite wurde vom Lauf aufgerufen (er navigiert mit Neuladen).
+    const l = laufStand();
+    const m = IG_OFFEN.exec(location.pathname);
+    if (l && l.aktiv && m) kiAutoGesperrt.add(m[2]);
+  }
+
+  const kiFeldLeer = (feld) => !String(feld.innerText || feld.textContent || '').trim();
+
+  // Der Senden-Knopf neben dem Feld. Instagram zeigt ihn erst, wenn Text drinsteht.
+  function kiSendenKnopf() {
+    let bereich = vlZeile();
+    for (let i = 0; i < 3 && bereich && bereich.parentElement; i++) bereich = bereich.parentElement;
+    if (!bereich) return null;
+    for (const b of bereich.querySelectorAll('[role="button"], button')) {
+      if (b.closest('.igfu-vl-panel, .igfu-vl-knopf')) continue;
+      const name = String(b.getAttribute('aria-label') || b.textContent || '').trim();
+      if (/^(send|senden)$/i.test(name)) return b;
+    }
+    return null;
+  }
+  const kiKnopfAktiv = (b) => !!b && b.getAttribute('aria-disabled') !== 'true' && !b.disabled;
+
+  function kiAutoTakt() {
+    if (kiAutoLaeuft || !isIG()) return;
+    const m = IG_OFFEN.exec(location.pathname);
+    const tid = m ? m[2] : '';
+    if (tid !== kiAutoTid) { kiAutoTid = tid; kiAutoSeit = Date.now(); }
+    if (!tid) return;
+    const l = laufStand();
+    if ((l && l.aktiv) || laufUnterwegs || holtLaeuft || laeuftDurchlauf) { kiAutoGesperrt.add(tid); return; }
+    if (kiAutoGesperrt.has(tid) || document.visibilityState !== 'visible') return;
+    if (Date.now() - kiAutoSeit < KI_AUTO_RUHE) return;
+    const task = kiTaskJetzt();
+    if (!task) return;
+    let d = kiOffen(task.taskId);
+    if (!d) { if (!kiCache[task.taskId]) kiLaden(task.taskId); return; }
+    const schluessel = d.id + '|' + tid;
+    const auto = GM_getValue(KI_AUTO, {}) || {};
+    if (auto[schluessel] || (GM_getValue(KI_EINGEFUEGT, {}) || {})[d.id]) return;
+    const feld = vlFeld();
+    if (!feld || !kiFeldLeer(feld)) return;
+    // Erst wenn der Verlauf da ist: eine eigene Nachricht nach dem Entwurf
+    // erledigt ihn (kiGesendetPruefen), dann wird nichts eingefuegt.
+    if (!igNachrichtenLesen().length) return;
+    kiGesendetPruefen();
+    d = kiOffen(task.taskId);
+    if (!d || d.id + '|' + tid !== schluessel) return;
+    // Vor dem Einfuegen vermerken: auch wenn es scheitert oder Josia den Text
+    // gleich wieder loescht, kommt er in dieser Unterhaltung nicht noch einmal.
+    auto[schluessel] = Date.now();
+    GM_setValue(KI_AUTO, auto);
+    const e = GM_getValue(KI_EINGEFUEGT, {}) || {};
+    e[d.id] = Date.now();
+    GM_setValue(KI_EINGEFUEGT, e);
+    kiEinfuegungen.set(tid, { tid, taskId: task.taskId, id: d.id, text: d.text });
+    kiAutoLaeuft = true;
+    vlEinsetzen(d.text);
+    // Lexical uebernimmt das Einfuegen asynchron — kurz warten, dann pruefen.
+    setTimeout(() => {
+      kiAutoLaeuft = false;
+      const f = vlFeld();
+      if (!f || kiFeldLeer(f)) {
+        toast('KI-Entwurf konnte nicht eingefügt werden — über „⚡︎ Vorlagen" einfügen.');
+        return;
+      }
+      toast(kiKnopfAktiv(kiSendenKnopf())
+        ? 'KI-Entwurf eingefügt – prüfen und senden'
+        : 'KI-Entwurf eingefügt – prüfen und senden (der Senden-Knopf ist noch nicht aktiv)');
+    }, 800);
   }
 
   let scheduled = null;
@@ -8527,6 +8628,8 @@
   setInterval(laufTakt, 1000);
   // KI-Antwort abgeschickt? Am Verlauf erkennen (10.4).
   setInterval(kiGesendetPruefen, 3000);
+  // KI-Entwurf beim Oeffnen ins leere Feld (11.3).
+  setInterval(kiAutoTakt, 1000);
   // Der Vorlagen-Knopf in der Verfassen-Zeile.
   setInterval(vlKnopfSetzen, 1500);
   // Die Leiste neben dem Namen und die Notizen am rechten Rand. Beide haengen

@@ -1228,6 +1228,23 @@ Sekunden und fängt den Entwurf ab, der richtig klingt, aber falsch ist.
 | Abschicken | du drückst Enter, wie immer |
 | „Verwerfen“ | blendet den Entwurf in diesem Browser aus, in ClickUp bleibt er |
 
+**Schon im Feld, wenn du die Unterhaltung öffnest (seit 11.3).** Öffnest du
+eine Unterhaltung mit offenem Entwurf, steht der Text nach zwei, drei Sekunden
+bereits im Nachrichtenfeld, und unten erscheint „KI-Entwurf eingefügt – prüfen
+und senden“. Lies ihn, passe ihn an, wenn nötig, und drück Enter. Das Skript
+sendet nie selbst.
+- Nur wenn das Feld **leer** ist. Hast du schon etwas angefangen, bleibt es
+  unangetastet; der Entwurf steht dann weiter im Vorlagen-Menü.
+- Je Unterhaltung und Entwurf **nur einmal**. Löschst du den Text, kommt er
+  nicht wieder. Einfügen kannst du ihn dann jederzeit über „⚡︎ Vorlagen“.
+- **Nicht** bei Unterhaltungen, die der Nachfass-Lauf (Tageslauf oder „Fällige
+  Verläufe holen“) selbst öffnet, sondern nur bei denen, die du öffnest.
+- Nicht, wenn du seit dem Entwurf schon geschrieben hast.
+- Nur auf instagram.com (normales und Partner-Postfach). In der Business Suite
+  gibt es weder das Vorlagen-Menü noch diesen Weg.
+- Der Tag `ki-entwurf` bleibt bis zum Abschicken, wie beim Einfügen per Klick.
+  Im Menü steht danach „eingefügt …, noch nicht gesendet“.
+
 **Wann er verschwindet:** sobald du in der Unterhaltung etwas abgeschickt hast,
 seit 10.7 egal was: den Entwurf, eine Abwandlung oder einen ganz eigenen Text.
 Das Skript erkennt das beim Senden oder am Verlauf (eine eigene Nachricht
