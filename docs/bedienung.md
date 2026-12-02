@@ -1169,8 +1169,9 @@ Bedienstellen für dieselbe Sache wären nur verwirrend.
 
 | | |
 |---|---|
-| Es gibt Notizen | die Leiste steht **offen** |
-| Es gibt keine | sie ist zu, ein Klick auf den Streifen öffnet sie |
+| Es gibt Notizen | die Leiste ist **zu**, der Streifen zeigt die Anzahl („Notizen 2“) |
+| Es gibt keine | sie ist zu, der Streifen zeigt „Notiz schreiben“ |
+| Klick auf den Streifen | öffnet oder schließt sie — nur so geht sie auf |
 | Es gibt keinen Datensatz | die Leiste erscheint gar nicht |
 | „In ClickUp" | öffnet den Task |
 

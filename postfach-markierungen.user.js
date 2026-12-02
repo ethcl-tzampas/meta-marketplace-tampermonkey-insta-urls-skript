@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.0
+// @version      11.1
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.0';
+  const VERSION = '11.1';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -7934,17 +7934,17 @@
   // Die Kommentare eines Tasks sind unsere Notizen zu einem Affiliate. Sie
   // standen bisher nur in ClickUp — also genau dort nicht, wo gearbeitet wird.
   //
-  // Die Leiste hängt rechts am Fensterrand. Gibt es Notizen, steht sie offen;
-  // eine Notiz, die man erst aufklappen muss, wird nicht gelesen. Gibt es
-  // keine, bleibt sie zu, laesst sich aber jederzeit oeffnen, um eine zu
-  // schreiben. Ohne Task gibt es sie gar nicht — so entschieden, weil eine
-  // Leiste ohne Inhalt nur Platz kostet.
+  // Die Leiste hängt rechts am Fensterrand und startet in jeder Unterhaltung
+  // zu — auch wenn es Notizen gibt. Der Griff zeigt dann die Anzahl
+  // („Notizen 2"); aufgeklappt wird nur per Klick darauf. Dass sie bei jeder
+  // Unterhaltung von selbst aufging, war nervig (Josia, 02.12.2026). Ohne Task
+  // gibt es sie gar nicht — so entschieden, weil eine Leiste ohne Inhalt nur
+  // Platz kostet.
 
   let koTid = '';        // Unterhaltung, zu der der Stand gehoert
   let koTaskId = '';
   let koListe = null;    // null = noch nicht geladen
   let koOffen = false;
-  let koManuell = false; // von Hand geklappt? Dann nicht mehr von selbst
   let koLaedt = false;
   let koFehler = '';
   let koSendet = false;
@@ -7984,7 +7984,6 @@
     koTaskId = '';
     koListe = null;
     koOffen = false;
-    koManuell = false;
     koFehler = '';
     koLaedt = false;
     koEntwurf = '';
@@ -8003,8 +8002,6 @@
       if (koTid !== fuer) return;
       koListe = liste;
       koFehler = '';
-      // Der eine Moment, in dem sich die Leiste von selbst oeffnet.
-      if (!koManuell && liste.length) koOffen = true;
     } catch (e) {
       if (koTid !== fuer) return;
       koListe = [];
@@ -8071,7 +8068,6 @@
     const anzahl = koListe ? koListe.length : 0;
     const griff = button('igfu-ko-griff', '', () => {
       koOffen = !koOffen;
-      koManuell = true;
       koZeichnen();
     }, koOffen ? 'Notizen zuklappen' : 'Notizen aufklappen');
     griff.append(el('span', 'igfu-ko-pfeil', koOffen ? '›' : '‹'));
@@ -8170,7 +8166,7 @@
       koZeichnen();
       try {
         await cuRequest('POST', '/task/' + taskId + '/comment', { comment_text: text, notify_all: false });
-        if (koTid === fuer) { koEntwurf = ''; koListe = (await koKommentareLaden(taskId)).filter((k) => !istKiKommentar(k)); koOffen = true; }
+        if (koTid === fuer) { koEntwurf = ''; koListe = (await koKommentareLaden(taskId)).filter((k) => !istKiKommentar(k)); }
         toast('Notiz gesichert.');
       } catch (e) {
         toast('ClickUp: ' + e.message);

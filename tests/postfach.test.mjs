@@ -3863,7 +3863,7 @@ gruppe('Postfach-Knopf: zwei nachweislich gleiche Arten sind keine Gegenstelle')
   pruefe('Ohne Ziel', k && !k.dataset.ziel, k && k.dataset.ziel);
 }
 
-gruppe('Notizen: offen, wenn es welche gibt');
+gruppe('Notizen: auch mit Notizen zu, bis man auf den Griff klickt');
 {
   const { doc, w } = await starte({
     speicher: MIT_CLICKUP,
@@ -3879,7 +3879,17 @@ gruppe('Notizen: offen, wenn es welche gibt');
   await warte(w, 3500);
   const leiste = doc.querySelector('.igfu-ko');
   pruefe('Die Leiste ist da', !!leiste);
-  pruefe('Und aufgeklappt', leiste && leiste.classList.contains('auf'), leiste && leiste.className);
+  // Seit 11.1 geht sie nie mehr von selbst auf (Josia, 02.12.2026). Der
+  // Griff zeigt die Anzahl, erst der Klick klappt auf.
+  pruefe('Aber zugeklappt', leiste && !leiste.classList.contains('auf'), leiste && leiste.className);
+  pruefe('Kein Textfeld', !doc.querySelector('.igfu-ko-feld'));
+  const griff = doc.querySelector('.igfu-ko-griff');
+  pruefe('Der Griff zeigt die Anzahl',
+    griff && /Notizen 2/.test(griff.textContent || ''), griff && griff.textContent);
+  await warte(w, 3000);
+  pruefe('Bleibt auch nach weiteren Takten zu', !doc.querySelector('.igfu-ko.auf'));
+  if (griff) { klick(w, doc.querySelector('.igfu-ko-griff')); await warte(w, 300); }
+  pruefe('Nach dem Klick offen', !!doc.querySelector('.igfu-ko.auf'));
   const texte = [...doc.querySelectorAll('.igfu-ko-text')].map((e) => e.textContent);
   pruefe('Beide Notizen stehen da', texte.length === 2, JSON.stringify(texte));
   pruefe('Die aelteste zuerst', texte[0] === 'Hat Ware bekommen, wartet auf Content.', JSON.stringify(texte));
@@ -3932,6 +3942,9 @@ gruppe('Notizen: schreiben landet in ClickUp');
     kommentare: { a1: [{ text: 'Erste Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  // Die Leiste startet zu; aufklappen wie von Hand.
+  klick(w, doc.querySelector('.igfu-ko-griff'));
+  await warte(w, 300);
   const feld = doc.querySelector('.igfu-ko-feld');
   pruefe('Das Textfeld ist da', !!feld);
   if (feld) {
@@ -3971,6 +3984,9 @@ gruppe('Notizen: das Textfeld wird beim Takt nicht neu gebaut');
     kommentare: { a1: [{ text: 'Erste Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  // Die Leiste startet zu; aufklappen wie von Hand.
+  klick(w, doc.querySelector('.igfu-ko-griff'));
+  await warte(w, 300);
   const feld = doc.querySelector('.igfu-ko-feld');
   pruefe('Das Textfeld ist da', !!feld);
   if (feld) {
@@ -3999,6 +4015,8 @@ gruppe('Notizen: der Handle steht in der Leiste');
     kommentare: { a1: [{ text: 'Erste Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // startet zu, seit 11.1
+  await warte(w, 300);
   const at = doc.querySelector('.igfu-ko-at');
   pruefe('Der Handle steht da', at && at.textContent === '@reimann_floris', at && at.textContent);
   pruefe('Und verlinkt das Profil',
@@ -4018,6 +4036,8 @@ gruppe('Notizen: Kopieren legt den Handle in die Zwischenablage');
     kommentare: { a1: [{ text: 'Erste Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // startet zu, seit 11.1
+  await warte(w, 300);
   const k = doc.querySelector('.igfu-ko-kopie');
   pruefe('Der Knopf ist da', !!k);
   if (k) klick(w, k);
@@ -4040,6 +4060,8 @@ gruppe('Notizen: die E-Mail steht in der Leiste und laesst sich kopieren');
     kommentare: { a1: [{ text: 'Erste Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // startet zu, seit 11.1
+  await warte(w, 300);
   const mail = doc.querySelector('.igfu-ko-mail');
   pruefe('Die Adresse steht da', mail && mail.textContent === 'floris@beispiel.test',
     mail && mail.textContent);
@@ -4069,6 +4091,8 @@ gruppe('Notizen: ohne hinterlegte E-Mail bleibt die Zeile weg');
     kommentare: { a1: [{ text: 'Erste Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // startet zu, seit 11.1
+  await warte(w, 300);
   pruefe('Keine Mailzeile', !doc.querySelector('.igfu-ko-mailzeile'));
   pruefe('Kein Mail-Kopierknopf', !doc.querySelector('.igfu-ko-kopie-mail'));
   pruefe('Der Handle steht trotzdem da',
@@ -4088,6 +4112,8 @@ gruppe('Notizen: Kopieren faellt zurueck, wenn die Seite es verbietet');
     kommentare: { a1: [{ text: 'Erste Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // startet zu, seit 11.1
+  await warte(w, 300);
   ablage.frei = false;
   const k = doc.querySelector('.igfu-ko-kopie');
   if (k) klick(w, k);
@@ -4113,6 +4139,8 @@ gruppe('Notizen: ohne Handle steht das auch da');
     kommentare: { a1: [{ text: 'Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // startet zu, seit 11.1
+  await warte(w, 300);
   pruefe('Kein Handle-Link', !doc.querySelector('.igfu-ko-at'));
   const leer = doc.querySelector('.igfu-ko-leer');
   pruefe('Dafuer der Hinweis', leer && /Kein Handle/.test(leer.textContent || ''), leer && leer.textContent);
@@ -4391,6 +4419,8 @@ gruppe('Notizen: der Status ist dort nicht mehr doppelt');
     kommentare: { a1: [{ text: 'Notiz.', wer: 'Josia Loos', wann: 1700000000000 }] },
   });
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // startet zu, seit 11.1
+  await warte(w, 300);
   pruefe('Kein Auswahlfeld in der Leiste', !doc.querySelector('.igfu-ko-wahl'));
   pruefe('Der Handle steht weiter da', !!doc.querySelector('.igfu-ko-at'));
   pruefe('Und die Notizen auch', doc.querySelectorAll('.igfu-ko-text').length === 1);
@@ -5956,6 +5986,8 @@ gruppe('KI-Antwort: steht ganz oben unter Vorlagen, grün und mit Badge');
 {
   const { doc, w } = await kiStart();
   await warte(w, 3500);
+  klick(w, doc.querySelector('.igfu-ko-griff')); // Notizen starten zu, seit 11.1
+  await warte(w, 300);
   const panel = await vlAuf(w, doc);
   const eintraege = panel ? [...panel.querySelectorAll('.igfu-vl-eintrag')] : [];
   pruefe('Erster Eintrag ist die KI-Antwort', eintraege[0] && eintraege[0].classList.contains('igfu-ki'),

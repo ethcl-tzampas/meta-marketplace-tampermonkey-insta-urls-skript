@@ -1749,10 +1749,13 @@ Die ClickUp-Kommentare des Tasks, über `GET` und `POST` auf
 `/task/<id>/comment`. ClickUp liefert sie **neueste zuerst**; gelesen wird von
 oben nach unten, also dreht `koSortiert()` um.
 
-Die Leiste öffnet sich **von selbst, sobald es Kommentare gibt** — das ist
-ihr Zweck, eine Notiz, die man aufklappen müsste, wird nicht gelesen. Klappt
-der Benutzer selbst, setzt `koManuell` die Automatik für diese Unterhaltung
-ab. Ohne Task gibt es die Leiste gar nicht.
+Die Leiste startet in **jeder** Unterhaltung zu (`koZustandSetzen` setzt
+`koOffen = false`) und geht **nur per Klick auf den Griff** auf. Gibt es
+Kommentare, zeigt der Griff die Anzahl („Notizen 2“). Bis 11.0 öffnete sie
+sich von selbst, sobald es Kommentare gab; das war bei jeder neuen
+Unterhaltung lästig (Josia, 02.12.2026). Seit 11.1 gibt es diese Automatik
+und damit auch `koManuell` nicht mehr, und „Notiz sichern“ klappt ebenfalls
+nichts mehr auf. Ohne Task gibt es die Leiste gar nicht.
 
 **Gezeichnet wird nur bei echter Änderung** (`koSignatur()`). Ohne diesen
 Kurzschluss baut der Takt alle anderthalb Sekunden das Textfeld neu, und dabei
