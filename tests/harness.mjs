@@ -71,6 +71,7 @@ export async function starte({
   kommentare = null,       // { '<taskId>': [{ text, wer, wann }] } Notizen an Tasks
   stati = null,            // [{ status, color, orderindex }] die Status der Liste
   vorlagen = null,         // [{ id, titel, text, wer }] legt die Liste „Standardnachrichten" an
+  download = null,         // 'ok' | Fehlercode: stellt GM_download bereit (11.0)
 } = {}) {
   // Die vier festen Threads bleiben unangetastet, damit bestehende Pruefungen
   // ihre Zeilenzahl behalten. Wer eine fuenfte Unterhaltung braucht — etwa um
@@ -307,9 +308,26 @@ export async function starte({
   });
 
   const store = new Map(Object.entries(speicher));
+  // Der taegliche Lauf (11.0) ist im Skript standardmaessig an und wuerde
+  // nach 12 Uhr in jedem Instagram-Test von selbst starten. Im Pruefstand
+  // ist er aus, ausser ein Test schaltet ihn ein.
+  if (!store.has('nachfass:auto:an:v1')) store.set('nachfass:auto:an:v1', false);
   w.GM_getValue = (k, d) => (store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : d);
   w.GM_setValue = (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))); };
   w.GM_addValueChangeListener = () => {};
+  // GM_download (11.0): nur wenn ein Test `download` setzt — 'ok' oder ein
+  // Fehlercode wie 'not_whitelisted'. Sonst fehlt es wie in einem Skript ohne
+  // @grant, und der Knopf faellt auf den normalen Download zurueck.
+  if (download) {
+    w.GM_download = (o) => {
+      (w.__downloads = w.__downloads || []).push(o);
+      w.setTimeout(() => {
+        if (download === 'ok') o.onload && o.onload({});
+        else o.onerror && o.onerror({ error: download, details: '' });
+      }, 10);
+      return { abort() {} };
+    };
+  }
 
   const aufrufe = [];
   const spaceTags = [...tags];
@@ -575,6 +593,8 @@ export async function starte({
       return ok();
     }
     if (methode === 'POST' && /\/comment$/.test(pf)) return ok({ id: 'k1' });
+    // Antwort im Thread eines Kommentars (11.0: gesendete Fassung).
+    if (methode === 'POST' && /^\/comment\/[^/]+\/reply$/.test(pf)) return ok({ id: 'r1' });
     return { status: 404, responseText: '' };
   };
 

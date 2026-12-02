@@ -6183,6 +6183,144 @@ gruppe('KI-Antwort: Verläufe holen lässt den Tag stehen, wenn nur vorher gesch
   pruefe('Kein DELETE', !tagWeg(aufrufe), '');
 }
 
+// 11.0: Die gesendete Fassung hängt als Antwort am KI-Kommentar.
+const antworten = (aufrufe) => aufrufe.filter((a) => a.methode === 'POST' && /^\/comment\/[^/]+\/reply$/.test(a.pfad));
+
+gruppe('KI-Antwort: gesendete, geänderte Fassung hängt als Antwort am Kommentar (11.0)');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await kiEinfuegen(w, doc);
+  const feld = doc.querySelector('div[role="textbox"]');
+  feld.textContent = 'Hey! Wie gefällt dir das Paket? Sag mir gern, wann der Content kommt.';
+  enter(w, doc);
+  await warte(w, 600);
+  const r = antworten(aufrufe);
+  pruefe('Genau eine Antwort', r.length === 1, JSON.stringify(r.map((a) => a.pfad)));
+  const t = (r[0] && r[0].data && r[0].data.comment_text) || '';
+  pruefe('Kopfzeile mit Zeitpunkt und „geändert"', /^Gesendete Fassung · \d{4}-\d{2}-\d{2}T[\d:.]+Z · geändert\n---\n/.test(t), JSON.stringify(t));
+  pruefe('Darunter der gesendete Text', t.endsWith('Hey! Wie gefällt dir das Paket? Sag mir gern, wann der Content kommt.'), JSON.stringify(t));
+  pruefe('Ohne Benachrichtigung', r[0] && r[0].data.notify_all === false, '');
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('Kein zweites Mal', antworten(aufrufe).length === 1, '');
+}
+
+gruppe('KI-Antwort: unverändert gesendet wird als „unverändert" vermerkt, Steuer-ID entfernt');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await kiEinfuegen(w, doc);
+  enter(w, doc);
+  await warte(w, 600);
+  const t = ((antworten(aufrufe)[0] || {}).data || {}).comment_text || '';
+  pruefe('„unverändert"', / · unverändert\n---\n/.test(t) && t.endsWith(KI_TEXT), JSON.stringify(t));
+}
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await kiEinfuegen(w, doc);
+  const feld = doc.querySelector('div[role="textbox"]');
+  feld.textContent = feld.textContent + ' Meine Nummer: 11100011100';
+  enter(w, doc);
+  await warte(w, 600);
+  const t = ((antworten(aufrufe)[0] || {}).data || {}).comment_text || '';
+  pruefe('Elfstellige Zahl nicht in ClickUp', t && !/11100011100/.test(t), JSON.stringify(t));
+}
+
+gruppe('KI-Antwort: ohne Einfügen keine Fassung in ClickUp');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await warte(w, 3500);
+  doc.querySelector('div[role="textbox"]').textContent = 'Ganz eigener Text';
+  enter(w, doc);
+  await warte(w, 600);
+  pruefe('Keine Antwort am Kommentar', antworten(aufrufe).length === 0, '');
+}
+
+gruppe('KI-Antwort: „Verwerfen" schreibt keine Antwort');
+{
+  const { doc, w, aufrufe } = await kiMitTag();
+  await warte(w, 3500);
+  const panel = await vlAuf(w, doc);
+  const weg = panel && [...panel.querySelectorAll('.igfu-ki button')].find((b) => b.textContent === 'Verwerfen');
+  if (weg) { klick(w, weg); await warte(w, 600); }
+  pruefe('Keine Antwort', antworten(aufrufe).length === 0, '');
+}
+
+// 11.0: der tägliche Lauf.
+const heuteIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const autoStart = (extra = {}, speicher = {}) => starte({
+  speicher: { ...MIT_META_SEITE, 'nachfass:auto:an:v1': true, 'nachfass:auto:stunde:v1': 0, ...speicher },
+  pfad: '/direct/inbox/',
+  ig: [SAMMEL_ZEILE], tasks: [sammelTask()],
+  metaVerlaeufe: { normal: [{ id: 'k_20', username: 'zzz.sammel', nachrichten: apiNachrichten(2) }], partner: [] },
+  download: 'ok',
+  ...extra,
+});
+
+gruppe('Täglicher Lauf: holt ohne Rückfrage und legt die Datei im Ordner ab (11.0)');
+{
+  const { w, store } = await autoStart();
+  await warte(w, 10000);
+  const dl = w.__downloads || [];
+  pruefe('Ein Download', dl.length === 1, JSON.stringify(dl.map((d) => d.name)));
+  pruefe('Im Unterordner, mit Datum und Uhrzeit',
+    dl[0] && /^tzampas-nachfass\/nachfass-korb-\d{4}-\d{2}-\d{2}-\d{4}\.json$/.test(dl[0].name) && dl[0].name.includes(heuteIso()),
+    dl[0] && dl[0].name);
+  pruefe('Ohne Speichern-Dialog', dl[0] && dl[0].saveAs === false, '');
+  pruefe('Keine Rückfrage', !(w.__fragen || []).length, JSON.stringify(w.__fragen));
+  pruefe('Korb danach leer', Object.keys(korbVon(store)).length === 0, JSON.stringify(Object.keys(korbVon(store))));
+  const t = store.get('nachfass:auto:tag:v1') || {};
+  pruefe('Für heute gesperrt', t.tag === heuteIso(), JSON.stringify(t));
+  const a = store.get('nachfass:ablage:v1') || {};
+  pruefe('Ablage vermerkt', a.ok === true && a.unterhaltungen === 1 && a.art === 'auto', JSON.stringify(a));
+  const ab = store.get('nachfass:abruf:v1') || {};
+  pruefe('Abruf als automatisch vermerkt', ab.auto === true, JSON.stringify(ab));
+}
+
+gruppe('Täglicher Lauf: vor der Startzeit, schon gelaufen oder ausgeschaltet passiert nichts');
+for (const [name, speicher] of [
+  ['vor der Startzeit', { 'nachfass:auto:stunde:v1': 24 }],
+  ['heute schon gelaufen', { 'nachfass:auto:tag:v1': { tag: heuteIso(), tab: 'anderer', wann: 1 } }],
+  ['ausgeschaltet', { 'nachfass:auto:an:v1': false }],
+]) {
+  const { w, aufrufe } = await autoStart({}, speicher);
+  await warte(w, 8000);
+  pruefe(name + ': keine Meta-Abfrage, kein Download',
+    !aufrufe.some((a) => /^META/.test(a.pfad)) && !(w.__downloads || []).length, '');
+}
+
+gruppe('Täglicher Lauf: Tab-Lauf startet ohne Rückfrage, wenn Meta nichts liefert');
+{
+  const { w, store } = await autoStart({ metaVerlaeufe: null }, { 'meta:token:v1': '' });
+  await warte(w, 8000);
+  const l = store.get('nachfass:lauf:v1') || {};
+  pruefe('Lauf aktiv und als automatisch markiert', l.aktiv === true && l.auto === true, JSON.stringify(l).slice(0, 200));
+  pruefe('Keine Rückfrage', !(w.__fragen || []).length, JSON.stringify(w.__fragen));
+}
+
+gruppe('Täglicher Lauf: lässt sich die Datei nicht ablegen, bleibt der Korb');
+{
+  const { w, store } = await autoStart({ download: 'not_whitelisted' });
+  await warte(w, 10000);
+  pruefe('Korb erhalten', !!korbVon(store)['api:normal:k_20'], JSON.stringify(Object.keys(korbVon(store))));
+  const a = store.get('nachfass:ablage:v1') || {};
+  pruefe('Fehler vermerkt', a.ok === false && a.fehler === 'not_whitelisted', JSON.stringify(a));
+}
+
+gruppe('Korb exportieren: mit GM_download in den Ordner, ohne normalen Download');
+{
+  const { doc, w, store } = await autoStart({}, { 'nachfass:auto:an:v1': false });
+  await klickKnopf(w, doc, 'Fällige Verläufe holen');
+  await warte(w, 4000);
+  let anker = false;
+  doc.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('a[download]')) { e.preventDefault(); anker = true; } }, true);
+  await klickKnopf(w, doc, 'Korb exportieren');
+  await warte(w, 300);
+  const dl = w.__downloads || [];
+  pruefe('In den Ordner', dl.length === 1 && /^tzampas-nachfass\//.test(dl[0].name), JSON.stringify(dl.map((d) => d.name)));
+  pruefe('Kein zusätzlicher normaler Download', !anker, '');
+  pruefe('Korb leer', Object.keys(korbVon(store)).length === 0, '');
+}
+
 gruppe('KI-Antwort: ohne Trennzeile kein Entwurf');
 {
   const { doc, w } = await kiStart({ kommentare: { s1: [{ text: 'KI-Antwort · Stand 30.11.2026\nNur Begründung', wer: 'x', wann: KI_ZEIT }] } });

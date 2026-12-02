@@ -632,6 +632,70 @@ tragen. Im zweiten Fall wäre jede Zuordnung geraten.
 
 ## Nachfass-Sammler
 
+### Von selbst, einmal am Tag (seit 11.0)
+
+Ab **12 Uhr** startet das Skript „Fällige Verläufe holen“ von selbst, ohne
+Rückfrage, in einem offenen instagram.com-Tab. Ist um 12 Uhr keiner offen,
+startet es, sobald du am selben Tag instagram.com öffnest. Es läuft höchstens
+einmal am Tag, auch wenn mehrere Tabs offen sind.
+
+1. Zuerst holt es über die Meta-API, was geht.
+2. Den Rest öffnet es nacheinander in diesem Tab, etwa alle 6 Sekunden. Unten
+   links steht „Nachfass-Lauf: 3 von N · Stopp“. Mit **Stopp** brichst du ab.
+   Klickst du selbst eine andere Unterhaltung an, hält der Lauf ebenfalls an.
+   Die geöffneten Unterhaltungen gelten danach als gelesen.
+3. Am Ende legt es die Datei **von selbst** ab:
+   `Downloads\tzampas-nachfass\nachfass-korb-<Datum>-<Uhrzeit>.json`. Ohne
+   Speichern-Dialog, ohne Knopf. Danach ist der Korb leer. Auch ein gestoppter
+   Lauf legt ab, was er bis dahin hat.
+
+Die Nachfass-Sitzung liest die Datei bei ihrem Tageslauf und löscht sie
+danach. Du musst nichts hochladen.
+
+**Abschalten:** Einstellungen → Nachfass-Sammler → Häkchen bei „Täglich ab
+12 Uhr von selbst holen und ablegen“ entfernen. Die Standzeile im Panel sagt,
+ob der Lauf heute schon war und wie die letzte Ablage ausging.
+
+### Tampermonkey einmal einstellen (für die Ablage im Ordner)
+
+Damit die Datei ohne Dialog im Unterordner landet, muss Tampermonkey Downloads
+über den Browser erlauben. Das ist einmalig:
+
+1. Klicke in Chrome oben rechts auf das Tampermonkey-Symbol, dann auf
+   **„Dashboard“**.
+2. Öffne oben den Reiter **„Einstellungen“** (englisch „Settings“).
+3. Stelle ganz oben **„Konfigurationsmodus“** („Config mode“) auf
+   **„Fortgeschritten“** („Advanced“).
+4. Scrolle zum Abschnitt **„Downloads BETA“**.
+5. Stelle **„Download-Modus“** („Download Mode“) auf **„Browser API“**.
+6. Sieh im Feld **„Whitelist für Dateierweiterungen“** („Whitelisted File
+   Extensions“) nach, ob dort eine Zeile `.json` steht. Fehlt sie, füge sie als
+   eigene Zeile hinzu.
+7. Klicke unter dem Abschnitt auf **„Speichern“** („Save“).
+8. Chrome fragt nach der Berechtigung, Downloads zu verwalten. Klicke
+   **„Zulassen“**. Erscheint stattdessen oben rechts ein Hinweis von
+   Tampermonkey, klicke ihn an und dann auf **„Bestätigen“**.
+9. In Chrome unter `chrome://settings/downloads` muss **„Vor dem Herunterladen
+   von Dateien nach dem Speicherort fragen“** ausgeschaltet sein, sonst kommt
+   trotzdem ein Dialog.
+
+**Prüfen:** Einstellungen → Nachfass-Sammler → „Korb exportieren“ (der Korb
+darf nicht leer sein). Die Datei muss in `Downloads\tzampas-nachfass\`
+erscheinen. Steht in der Standzeile „Letzte Ablage … fehlgeschlagen“, nennt
+sie den Grund:
+
+| Grund | Bedeutung |
+|---|---|
+| `not_enabled` | Download-Modus steht auf „Deaktiviert“ (Schritt 5) |
+| `not_whitelisted` | `.json` fehlt in der Whitelist (Schritt 6) |
+| `not_permitted` | die Chrome-Berechtigung wurde nicht erteilt (Schritt 8) |
+| `not_supported` / `not_succeeded` | der Browser hat abgelehnt, Schritte 5–9 prüfen |
+
+Klappt die Ablage nicht, bleibt der Korb erhalten. Beim Knopf „Korb
+exportieren“ kommt die Datei dann wie früher als normaler Download.
+
+### Mitlesen beim Öffnen
+
 Seit **10.1** liest das Skript auf instagram.com mit, wenn du eine überfällige
 Unterhaltung öffnest. Daraus schreibt die Nachfass-Sitzung später den
 Log-Eintrag am Task und, wo es passt, einen Entwurf. Gesendet wird nie etwas.
@@ -1187,6 +1251,14 @@ Skript nimmt den Tag wieder ab,
 
 Klappt das Entfernen nicht, etwa weil ClickUp nicht erreichbar ist, kommt
 eine Meldung, und der Tag bleibt stehen.
+
+**Deine gesendete Fassung (seit 11.0).** Schickst du eine eingefügte
+KI-Antwort ab, egal ob geändert oder nicht, hängt das Skript den Text, den du
+wirklich gesendet hast, als Antwort an den KI-Kommentar in ClickUp. Die
+Nachfass-Sitzung lernt daraus, wie du formulierst. Es geht nur dein eigener
+Text dorthin, nichts vom Gegenüber. Elfstellige Zahlen und IBANs werden wie
+im Korb entfernt. Schreibst du einen ganz eigenen Text, ohne die KI-Antwort
+einzufügen, wird nichts abgelegt.
 
 ### Wo die Vorlagen liegen
 

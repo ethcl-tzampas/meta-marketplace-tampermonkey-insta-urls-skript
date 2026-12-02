@@ -2382,6 +2382,68 @@ liefert oder nur Testkonten. Weitergabe an einen KI-Dienstleister ist nach den
 Platform Terms 5.a nur mit schriftlicher Vereinbarung und Verarbeitung allein
 auf Weisung erlaubt. Das ist die AVV, kein Consumer-Abo.
 
+## 9g. Täglicher Lauf, Ablage und gesendete Fassung (11.0)
+
+Josia am 02.12.2026: Korb und Hochladen von Hand sind „viel zu kompliziert,
+das muss … komplett von selbst einmal am Tag durchlaufen“. Außerdem soll die
+Nachfass-Sitzung aus seinen Überarbeitungen lernen.
+
+**Täglicher Lauf** (`autoTakt()`, alle 5 s, erster Takt nach 3 s):
+- Nur auf instagram.com, mit eingerichtetem ClickUp und geladenen Tasks.
+- Ab `AUTO_STUNDE_STANDARD` = 12 Uhr Ortszeit. Für den Prüfstand
+  überschreibbar über `nachfass:auto:stunde:v1`; im Panel nicht einstellbar.
+- Schalter `nachfass:auto:an:v1`, Standard an (Häkchen im Panel). Der
+  Prüfstand setzt ihn standardmäßig auf aus, sonst liefe er nach 12 Uhr in
+  jedem Instagram-Test los.
+- Sperre über `nachfass:auto:tag:v1` = `{ tag, tab, wann }`. Ein Tab trägt
+  sich mit einer zufälligen Tab-Kennung ein, wartet 1,5 s und läuft nur, wenn
+  er danach noch eingetragen ist. Die Sperre gilt ab dem Eintragen, ein
+  abgebrochener Lauf startet am selben Tag also nicht neu.
+- Dann `faelligeVerlaeufeHolen({ auto: true })`: Meta, dann der Tab-Lauf ohne
+  `confirm()`. Der Lauf trägt `auto: true`. Am Ende (`laufTakt`) oder beim
+  Abbruch (`laufAbbrechen`) folgen `kiTagsAusKorb()` und dann
+  `korbAblegen('auto')`. Braucht es keinen Tab-Lauf, wird im `finally`
+  abgelegt.
+
+**Ablage** (`korbAblegen(art)`):
+- `GM_download` mit `name` = `tzampas-nachfass/nachfass-korb-JJJJ-MM-TT-HHMM.json`
+  (`ABLAGE_ORDNER`), `url` als `Blob`, `saveAs: false`,
+  `conflictAction: 'uniquify'`. Neuer `@grant GM_download`.
+- Den Korb leert sie nur nach `onload`. Bei `onerror` bleibt er erhalten, und
+  `nachfass:ablage:v1` hält den Fehlercode fest (`not_enabled`,
+  `not_whitelisted`, `not_permitted`, …). Er steht in der Standzeile.
+- Unterordner gehen nur im Tampermonkey-Download-Modus „Browser API“. Die
+  Einrichtung steht in der Bedienung. Wie andere Modi einen Schrägstrich im
+  Namen behandeln, ist nicht dokumentiert. Die Tagessitzung sucht deshalb
+  rekursiv unter Downloads nach `*nachfass-korb-*.json`.
+- „Korb exportieren“ ruft `korbExportierenKnopf()` auf: erst `korbAblegen('hand')`,
+  bei Fehler der alte normale Download (`korbExportieren()`).
+- Der Korb kann bei einer gescheiterten Ablage in der nächsten Datei wieder
+  auftauchen. Die Tagessitzung entdoppelt über `tid` und die Nachrichten-`id`.
+
+**Gesendete Fassung** (`kiFassungSichern()`):
+- Das Format ist mit der Nachfass-Sitzung abgestimmt (02.12.2026). Sie wertet
+  es aus.
+- Auslöser ist `kiSendenErkannt()` (Enter oder Senden), wenn vorher eine
+  KI-Antwort aus dem Menü in dieselbe Unterhaltung desselben Tasks eingefügt
+  wurde (`kiEinfuegung`). Ohne Einfügen gibt es keine Fassung. „Verwerfen“
+  schreibt nichts.
+- `POST /comment/<KI-Kommentar-ID>/reply` mit `notify_all: false`:
+
+  ```
+  Gesendete Fassung · 2026-12-02T11:04:00.000Z · geändert
+  ---
+  <der gesendete Text>
+  ```
+
+  Die Zeit ist ISO in UTC. „unverändert“ heißt: gleich dem Entwurf nach
+  Leerraum-Normalisierung. Der Text läuft durch `sammelText()` (Steuer-ID,
+  IBAN). Je Entwurf gibt es höchstens eine Fassung (`ki:fassung:v1`).
+  Scheitert die Anfrage, wird der Vermerk zurückgenommen und eine Meldung
+  gezeigt.
+- Grenze: Die Einfügung liegt nur im Speicher der Seite. Wird zwischen
+  Einfügen und Senden neu geladen, entsteht keine Fassung.
+
 ## 10. Tests
 
 ```bash

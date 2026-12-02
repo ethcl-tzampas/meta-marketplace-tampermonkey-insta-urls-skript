@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      10.9
+// @version      11.0
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -12,6 +12,7 @@
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
 // @grant        GM_xmlhttpRequest
+// @grant        GM_download
 // @connect      api.clickup.com
 // @connect      aff-api.uppromote.com
 // @connect      graph.facebook.com
@@ -509,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '10.9';
+  const VERSION = '11.0';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -4366,6 +4367,82 @@
     toast('Sammler-Korb geleert.');
   }
 
+  // ---------- Ablage ohne Knopf (11.0) ----------
+  // Josia am 02.12.2026: Korb und Hochladen von Hand sind zu kompliziert.
+  // Am Ende des Tageslaufs legt das Skript die Datei per GM_download in einen
+  // festen Unterordner der Downloads, ohne Speichern-Dialog, und leert den
+  // Korb — aber nur, wenn Tampermonkey den Download bestaetigt. Der
+  // Unterordner klappt nur im Download-Modus „Browser API" (Bedienung,
+  // „Tampermonkey einmal einstellen"). In anderen Modi kann die Datei direkt
+  // in den Downloads landen; die Tagessitzung sucht deshalb in beiden.
+  const ABLAGE_ORDNER = 'tzampas-nachfass';
+  const ABLAGE = 'nachfass:ablage:v1';
+
+  function korbDateiname() {
+    const d = new Date();
+    return 'nachfass-korb-' + isoVonMs(d.getTime()) + '-' + String(d.getHours()).padStart(2, '0')
+      + String(d.getMinutes()).padStart(2, '0') + '.json';
+  }
+
+  function ablageText() {
+    const a = GM_getValue(ABLAGE, null);
+    if (!a || !a.wann) return '';
+    if (a.ok && a.leer) return 'Letzte Ablage (' + datumKurz(a.wann) + '): Korb war leer, keine Datei.';
+    if (a.ok) return 'Letzte Ablage (' + datumKurz(a.wann) + '): ' + a.unterhaltungen + ' Unterhaltung(en) in Downloads/' + a.datei + '.';
+    return 'Letzte Ablage (' + datumKurz(a.wann) + ') fehlgeschlagen: ' + a.fehler + '. Der Korb ist erhalten.';
+  }
+
+  // art: 'auto' (Tageslauf) oder 'hand' (Knopf). Gibt 'ok', 'leer' oder
+  // 'fehler' zurueck.
+  async function korbAblegen(art) {
+    const z = korbZahlen();
+    if (!z.unterhaltungen) {
+      GM_setValue(ABLAGE, { wann: Date.now(), ok: true, leer: true, art });
+      if (art === 'hand') toast('Der Sammler-Korb ist leer.');
+      return 'leer';
+    }
+    const datei = ABLAGE_ORDNER + '/' + korbDateiname();
+    const inhalt = korbDatei();
+    const r = await new Promise((fertig) => {
+      if (typeof GM_download !== 'function') { fertig({ ok: false, fehler: 'GM_download nicht verfügbar' }); return; }
+      try {
+        GM_download({
+          url: new Blob([inhalt], { type: 'application/json' }),
+          name: datei,
+          saveAs: false,
+          conflictAction: 'uniquify',
+          onload: () => fertig({ ok: true }),
+          onerror: (e) => fertig({ ok: false, fehler: String((e && (e.error || e.details)) || 'unbekannter Fehler') }),
+          ontimeout: () => fertig({ ok: false, fehler: 'Zeitüberschreitung' }),
+        });
+      } catch (e) {
+        fertig({ ok: false, fehler: e.message });
+      }
+    });
+    if (r.ok) {
+      korbSpeichern({});
+      sammlerGemeldet.clear();
+      GM_setValue(ABLAGE, { wann: Date.now(), ok: true, art, datei, unterhaltungen: z.unterhaltungen, nachrichten: z.nachrichten });
+      toast('Korb abgelegt: ' + z.unterhaltungen + ' Unterhaltung(en) in Downloads/' + datei + '. Der Korb ist jetzt leer.');
+      if (standAnzeigenGlobal) standAnzeigenGlobal();
+      return 'ok';
+    }
+    GM_setValue(ABLAGE, { wann: Date.now(), ok: false, art, fehler: r.fehler, unterhaltungen: z.unterhaltungen });
+    if (art === 'auto') {
+      toast('Täglicher Nachfass-Lauf: Die Datei ließ sich nicht ablegen (' + r.fehler + '). Der Korb bleibt '
+        + 'erhalten. Tampermonkey-Einstellung prüfen (Bedienung, „Tampermonkey einmal einstellen").');
+    }
+    if (standAnzeigenGlobal) standAnzeigenGlobal();
+    return 'fehler';
+  }
+
+  // Der Knopf „Korb exportieren": erst in den Ordner, sonst wie bisher als
+  // normaler Download.
+  async function korbExportierenKnopf() {
+    const r = await korbAblegen('hand');
+    if (r === 'fehler') korbExportieren();
+  }
+
 
   // ======================= Verlaeufe holen ohne Klicken (10.3) ==============
   //
@@ -4623,18 +4700,21 @@
     location.assign('/direct/t/' + tid + '/');
   }
 
-  function laufStarten(ziele, ohne) {
+  function laufStarten(ziele, ohne, auto) {
     if (!ziele.length) return false;
-    laufSpeichern({ aktiv: true, ziele, i: 0, start: Date.now(), ohne: ohne.length, gesammelt: 0, leer: 0 });
+    laufSpeichern({ aktiv: true, auto: !!auto, ziele, i: 0, start: Date.now(), ohne: ohne.length, gesammelt: 0, leer: 0 });
     laufGeheZu(ziele[0].tid);
     return true;
   }
 
   function laufAbbrechen(text) {
     const l = laufStand();
+    const warAuto = !!(l && l.aktiv && l.auto);
     if (l) { l.aktiv = false; laufSpeichern(l); }
     laufAnzeigeSetzen();
     toast(text || 'Nachfass-Lauf abgebrochen.');
+    // Auch ein angehaltener Tageslauf legt ab, was er bis dahin hat.
+    if (warAuto) kiTagsAusKorb().catch(() => 0).then(() => korbAblegen('auto'));
   }
 
   let laufWeiter = null;
@@ -4680,10 +4760,11 @@
       l.ende = Date.now();
       laufSpeichern(l);
       laufAnzeigeSetzen();
-      kiTagsAusKorb().then((ab) => {
+      kiTagsAusKorb().catch(() => 0).then(async (ab) => {
         toast('Nachfass-Lauf fertig. ' + laufZusammenfassung(l)
           + (ab ? ' Tag „' + KI_TAG + '" bei ' + ab + ' Task(s) entfernt.' : '')
-          + ' Jetzt unter Einstellungen den Korb exportieren.');
+          + (l.auto ? '' : ' Jetzt unter Einstellungen den Korb exportieren.'));
+        if (l.auto) await korbAblegen('auto');
       });
       if (standAnzeigenGlobal) standAnzeigenGlobal();
       return;
@@ -4742,15 +4823,18 @@
       + (a.metaGrund ? 'nicht genutzt (' + a.metaGrund + ')' : a.metaGeholt + ' Verläufe') + ', Tab-Lauf: ' + a.tabLauf + '.';
   }
 
-  async function faelligeVerlaeufeHolen() {
+  async function faelligeVerlaeufeHolen(opts) {
+    const auto = !!(opts && opts.auto);
     if (holtLaeuft) return;
     holtLaeuft = true;
-    const abruf = { kandidaten: 0, metaGeholt: 0, metaGrund: '', metaPartner: '', tabZiele: 0, ohneKennung: 0, tabLauf: 'nicht nötig' };
+    let ablegen = false;   // Tageslauf ohne Tab-Lauf: gleich ablegen
+    const abruf = { auto, kandidaten: 0, metaGeholt: 0, metaGrund: '', metaPartner: '', tabZiele: 0, ohneKennung: 0, tabLauf: 'nicht nötig' };
     try {
       const kandidaten = laufKandidaten();
       abruf.kandidaten = kandidaten.length;
       if (!kandidaten.length) {
         abruf.tabLauf = 'keine Kandidaten';
+        ablegen = auto;
         toast(alleTasks().length ? 'Keine fälligen Tasks.'
           : 'Noch keine Tasks aus ClickUp geladen — in ein paar Sekunden noch einmal drücken.');
         return;
@@ -4778,6 +4862,7 @@
       if (!ziele.length) {
         toast(teile.join(' ') + (ohne.length ? ' ' + ohne.length + ' Task(s) ohne Instagram-Kennung.' : '')
           + ' Kein Tab-Lauf nötig.');
+        ablegen = auto;
         return;
       }
       if (!isIG()) {
@@ -4794,18 +4879,82 @@
         + ', nacheinander in diesem Tab, je ca. ' + Math.round(LAUF_PAUSE / 1000) + ' s — zusammen etwa '
         + Math.max(1, Math.round(ziele.length * LAUF_PAUSE / 60000)) + ' Minuten. Das Skript liest mit. '
         + 'Die Unterhaltungen gelten danach bei Instagram als gelesen. Starten?';
-      if (!window.confirm(frage)) { abruf.tabLauf = 'abgelehnt'; toast('Tab-Lauf nicht gestartet.'); return; }
+      // Der taegliche Lauf fragt nicht — dafuer hat Josia ihn eingeschaltet
+      // (11.0). Stoppen geht jederzeit ueber „Stopp" unten links.
+      if (!auto && !window.confirm(frage)) { abruf.tabLauf = 'abgelehnt'; toast('Tab-Lauf nicht gestartet.'); return; }
+      if (auto) {
+        toast('Täglicher Nachfass-Lauf: ' + (teile.length ? teile.join(' ') + ' ' : '') + ziele.length
+          + ' Unterhaltung(en) werden jetzt in diesem Tab geöffnet, etwa '
+          + Math.max(1, Math.round(ziele.length * LAUF_PAUSE / 60000)) + ' Minuten. Stopp unten links.');
+      }
       abruf.tabLauf = 'gestartet';
       abrufMerken(abruf);
-      laufStarten(ziele, ohne);
+      laufStarten(ziele, ohne, auto);
     } catch (e) {
       abruf.tabLauf = 'Fehler: ' + e.message;
       toast('Fällige Verläufe holen: ' + e.message);
     } finally {
       holtLaeuft = false;
       if (abruf.tabLauf !== 'gestartet') abrufMerken(abruf);
+      // Im finally, weil die Wege oben mit return enden.
+      if (ablegen) {
+        if (!abruf.metaGeholt) await kiTagsAusKorb().catch(() => 0);
+        await korbAblegen('auto');
+      }
     }
   }
+
+  // ---------- Der taegliche Lauf (11.0) ----------
+  // Josia am 02.12.2026: „komplett von selbst einmal am Tag". Ab 12 Uhr
+  // startet das Skript in einem offenen instagram.com-Tab „Fällige Verläufe
+  // holen" ohne Rueckfrage — ist keiner offen, beim naechsten Oeffnen am
+  // selben Tag. Hoechstens einmal pro Tag, auch bei mehreren Tabs: Der Tab
+  // traegt sich mit einer eigenen Kennung als Ausfuehrender ein und prueft
+  // nach einer kurzen Pause, ob er es geblieben ist. Abschaltbar im Panel.
+  const AUTO_AN = 'nachfass:auto:an:v1';           // true/false, Standard an
+  const AUTO_TAG = 'nachfass:auto:tag:v1';         // { tag, tab, wann }
+  // Nur fuer den Pruefstand ueberschreibbar; im Panel nicht einstellbar.
+  const AUTO_STUNDE = 'nachfass:auto:stunde:v1';
+  const AUTO_STUNDE_STANDARD = 12;
+  // Die Kennung dient nur der Sperre zwischen Tabs, nicht dem Takt.
+  const autoTab = 'tab-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
+  const autoAn = () => GM_getValue(AUTO_AN, true) !== false;
+  let autoPrueft = false;
+
+  function autoText() {
+    if (!autoAn()) return 'Täglicher Nachfass-Lauf: aus.';
+    const t = GM_getValue(AUTO_TAG, null);
+    const stunde = Number(GM_getValue(AUTO_STUNDE, AUTO_STUNDE_STANDARD));
+    return 'Täglicher Nachfass-Lauf: an, ab ' + stunde + ' Uhr'
+      + (t && t.tag === isoVonMs(Date.now()) ? ' — heute schon gelaufen.' : ' — heute noch offen.');
+  }
+
+  async function autoTakt() {
+    if (autoPrueft || !isIG() || !autoAn() || !cuEingerichtet()) return;
+    const jetzt = new Date();
+    const heute = isoVonMs(jetzt.getTime());
+    const stunde = Number(GM_getValue(AUTO_STUNDE, AUTO_STUNDE_STANDARD));
+    if (jetzt.getHours() < stunde) return;
+    const t = GM_getValue(AUTO_TAG, null);
+    if (t && t.tag === heute) return;
+    const l = laufStand();
+    if ((l && l.aktiv) || holtLaeuft) return;
+    // Erst wenn ClickUp geladen ist — sonst gaebe es keine Kandidaten.
+    if (!alleTasks().length) return;
+    autoPrueft = true;
+    try {
+      GM_setValue(AUTO_TAG, { tag: heute, tab: autoTab, wann: Date.now() });
+      await pause(1500);
+      const nach = GM_getValue(AUTO_TAG, null);
+      if (!nach || nach.tab !== autoTab) return;   // ein anderer Tab war schneller
+      await faelligeVerlaeufeHolen({ auto: true });
+    } finally {
+      autoPrueft = false;
+      if (standAnzeigenGlobal) standAnzeigenGlobal();
+    }
+  }
+  setTimeout(autoTakt, 3000);
+  setInterval(autoTakt, 5000);
 
   function threadRows() {
     if (isIG()) return igRows();
@@ -5745,6 +5894,9 @@
       const ms = metaStatusText();
       if (metaToken() && ms) teile.push(ms);
       teile.push(abrufText());
+      teile.push(autoText());
+      const at = ablageText();
+      if (at) teile.push(at);
       const funde = GM_getValue(META_FUNDE, null);
       if (funde && funde.liste) teile.push(funde.liste.length + ' Handles von Meta.');
       // Die Luecke steht immer da, auch wenn sie null ist: „nichts offen" ist
@@ -5872,14 +6024,28 @@
         + 'darunter die letzte Nachricht plus 14 Tage. Tasks mit Frist bleiben unangetastet.'),
     );
 
+    const autoZeile = el('label', 'igfu-auto');
+    const autoBox = document.createElement('input');
+    autoBox.type = 'checkbox';
+    autoBox.checked = autoAn();
+    autoBox.addEventListener('change', () => {
+      GM_setValue(AUTO_AN, !!autoBox.checked);
+      toast(autoBox.checked ? 'Täglicher Nachfass-Lauf eingeschaltet.' : 'Täglicher Nachfass-Lauf ausgeschaltet.');
+      standAnzeigen();
+    });
+    autoZeile.append(autoBox, document.createTextNode(' Täglich ab 12 Uhr von selbst holen und ablegen'));
+    autoZeile.title = 'Startet einmal am Tag „Fällige Verläufe holen" ohne Rückfrage, in einem offenen '
+      + 'instagram.com-Tab, und legt die Datei danach in Downloads/' + ABLAGE_ORDNER + ' ab.';
     sammler.k.append(
+      autoZeile,
       button('igfu-link', 'Fällige Verläufe holen', async () => { await faelligeVerlaeufeHolen(); standAnzeigen(); },
         'Holt die Verläufe aller überfälligen Tasks: zuerst über die Meta-API (höchstens 20 Nachrichten je '
         + 'Unterhaltung), was dort nicht kommt, öffnet der Tab-Lauf nach einer Rückfrage nacheinander. '
         + 'Geöffnete Unterhaltungen gelten bei Instagram danach als gelesen.'),
-      button('igfu-link', 'Korb exportieren', () => { korbExportieren(); standAnzeigen(); },
-        'Lädt die mitgelesenen Verläufe als Datei herunter (nachfass-korb-….json) und leert danach '
-        + 'den Korb. Die Datei ist für die Nachfass-Sitzung gedacht und wird dort nach dem Lesen gelöscht.'),
+      button('igfu-link', 'Korb exportieren', async () => { await korbExportierenKnopf(); standAnzeigen(); },
+        'Legt die mitgelesenen Verläufe als Datei in Downloads/' + ABLAGE_ORDNER + ' ab (nachfass-korb-….json) '
+        + 'und leert danach den Korb. Geht das nicht, als normaler Download. Der tägliche Lauf macht das '
+        + 'von selbst. Die Datei ist für die Nachfass-Sitzung gedacht und wird dort nach dem Lesen gelöscht.'),
       button('igfu-link', 'Korb leeren', () => { korbLeeren(); standAnzeigen(); },
         'Verwirft alle mitgelesenen Verläufe, ohne sie zu exportieren.'),
     );
@@ -8154,9 +8320,49 @@
     if (!task) return;
     // Der offene Entwurf ist damit erledigt — er steht nicht mehr unter Vorlagen.
     const d = kiOffen(task.taskId);
+    const eingefuegt = e && e.tid === m[2] && e.taskId === task.taskId && e.id ? e : null;
     if (d) kiErledigen(d.id, 'gesendet');
-    else if (e && e.tid === m[2] && e.taskId === task.taskId) kiErledigen(e.id, 'gesendet');
+    else if (eingefuegt) kiErledigen(eingefuegt.id, 'gesendet');
     if (kiHatTag(task)) kiTagAbnehmen(task.taskId, 'Nachricht gesendet');
+    // Ein eingefuegter Entwurf wurde abgeschickt — so, wie er jetzt im Feld
+    // steht, also mit Josias Aenderungen. Das haengt als Antwort am
+    // KI-Kommentar, damit die Nachfass-Sitzung aus den Aenderungen lernt (11.0).
+    if (eingefuegt) kiFassungSichern(eingefuegt.id, kiFassungText(eingefuegt.text, text));
+  }
+
+  // Die gesendete Fassung als Antwort im Thread des KI-Kommentars (11.0).
+  // Format mit der Nachfass-Sitzung abgestimmt (02.12.2026), docs/entwicklung.md 9g:
+  //
+  //   Gesendete Fassung · 2026-12-02T11:04:00.000Z · geändert
+  //   ---
+  //   <der gesendete Text>
+  //
+  // „unverändert", wenn der Text nach Leerraum-Normalisierung dem Entwurf
+  // entspricht. Nur Josias eigener Text, nichts vom Gegenueber; Steuer-ID und
+  // IBAN wie im Korb ersetzt. Je Entwurf hoechstens einmal.
+  const KI_FASSUNG = 'ki:fassung:v1';   // { [kommentarId]: wann }
+  const kiNorm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const kiFassungText = (entwurf, gesendet) => (wann) =>
+    'Gesendete Fassung · ' + new Date(wann).toISOString() + ' · '
+    + (kiNorm(entwurf) === kiNorm(gesendet) ? 'unverändert' : 'geändert')
+    + '\n---\n' + sammelText(String(gesendet || '').replace(/\r/g, '').trim());
+
+  function kiFassungSichern(kommentarId, textVon) {
+    const schon = GM_getValue(KI_FASSUNG, {}) || {};
+    if (schon[kommentarId]) return Promise.resolve(false);
+    const wann = Date.now();
+    schon[kommentarId] = wann;
+    GM_setValue(KI_FASSUNG, schon);
+    return cuRequest('POST', '/comment/' + encodeURIComponent(kommentarId) + '/reply',
+      { comment_text: textVon(wann), notify_all: false })
+      .then(() => true)
+      .catch((err) => {
+        const n = GM_getValue(KI_FASSUNG, {}) || {};
+        delete n[kommentarId];
+        GM_setValue(KI_FASSUNG, n);
+        toast('Gesendete Fassung konnte nicht in ClickUp abgelegt werden: ' + err.message);
+        return false;
+      });
   }
 
   document.addEventListener('keydown', (ev) => {
