@@ -2366,8 +2366,15 @@ unbeaufsichtigter Lauf“ aus der Übergabe stammt nicht von ihm. Deshalb jetzt
 - Zuordnung über `participants.username` gegen den Handle am Task. Die
   API-Kennungen sind andere als die im Postfach.
 - `/<Unterhaltung>/messages?fields=id,created_time,from,message,attachments,shares,story&limit=20`.
-  Meta gibt Details nur für die 20 jüngsten heraus. Steht `paging.next` da, wird
-  `abgeschnitten: true` gesetzt.
+  Meta gibt Details nur für die 20 jüngsten heraus. Steht `paging.next` da oder
+  kommen 20 zurück, wird `abgeschnitten: true` gesetzt.
+- Der Tab-Weg (`sammlerTakt()`) liest nur, was Instagram in der geöffneten
+  Unterhaltung zeigt. Das sind beim Öffnen die jüngsten 20, ältere erst beim
+  Hochscrollen. Seit 11.6 gilt dort dieselbe Regel: ab `IG_SICHTBAR_BLOCK` = 20
+  gelesenen Nachrichten ist `abgeschnitten: true`. Bis 11.5 blieb das Feld auf
+  diesem Weg immer `false`. Die Nachfass-Sitzung fand am 03.12.2026 zwei
+  Verläufe mit genau 20 Nachrichten und `false`. `true` heißt also „kann
+  länger sein“, nicht „ist sicher länger“.
 - Höchstens 2 Abrufe pro Sekunde je Seite (Meta-Doku), daher `META_PAUSE` 600 ms.
 - Richtung: `from.id` gleich dem Teilnehmer, also Gegenüber, sonst eigenes Konto.
   Text läuft durch `sammelText()`. Im Korb unter `api:<normal|partner>:<id>`,

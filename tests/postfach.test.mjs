@@ -5415,6 +5415,29 @@ const sammelVerlauf = [
 ];
 const korbVon = (store) => ((store.get('nachfass:korb:v1') || {}).unterhaltungen) || {};
 
+// 11.6: Auch der Tab-Weg kennzeichnet gekürzte Verläufe.
+gruppe('Sammler: 20 sichtbare Nachrichten gelten als gekürzt, weniger nicht (11.6)');
+{
+  const zwanzig = Array.from({ length: 20 }, (_, i) => ({ id: 'z' + i, zeit: T0 + i * 100000,
+    fbid: '900000000000111', von: 'zzz.sammel', text: 'Nachricht ' + i }));
+  const a = await starte({
+    speicher: MIT_CLICKUP, ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: zwanzig, tasks: [sammelTask()],
+  });
+  await warte(a.w, 4600);
+  const u = korbVon(a.store)[SAMMEL_TID];
+  pruefe('20 sichtbar: abgeschnitten true', u && u.abgeschnitten === true, JSON.stringify(u && { ...u, nachrichten: Object.keys(u.nachrichten || {}).length }));
+  const b = await starte({
+    speicher: MIT_CLICKUP, ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf, tasks: [sammelTask()],
+  });
+  await warte(b.w, 4600);
+  const v = korbVon(b.store)[SAMMEL_TID];
+  pruefe('6 sichtbar: abgeschnitten false', v && v.abgeschnitten === false, JSON.stringify(v && v.abgeschnitten));
+}
+
 gruppe('Sammler: liest bei einem Nachfass-Kandidaten den sichtbaren Verlauf mit');
 {
   const { doc, w, store, aufrufe } = await starte({

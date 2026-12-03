@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.5
+// @version      11.6
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.5';
+  const VERSION = '11.6';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -4021,6 +4021,8 @@
   const SAMMLER_TAKT = 3000;
   const SAMMLER_NACHPROBE = 700;
   const SAMMLER_MAX_NACHRICHTEN = 400;
+  // So viele Nachrichten zeigt Instagram beim Oeffnen einer Unterhaltung (11.6).
+  const IG_SICHTBAR_BLOCK = 20;
   const SAMMLER_MAX_TEXT = 4000;
 
   // Lesestand der Listenzeilen, bevor eine Unterhaltung geoeffnet wurde. Wird
@@ -4252,6 +4254,11 @@
     u.due = task.due;
     u.postfach = m[1] ? 'partner' : 'normal';
     u.aktualisiert = Date.now();
+    // Instagram zeigt beim Oeffnen nur die juengsten Nachrichten (ein Block von
+    // 20), aeltere erst beim Hochscrollen. Sind so viele zu sehen, kann der
+    // Verlauf laenger sein — wie bei Meta (11.6). Bis 11.5 blieb das Feld hier
+    // immer false, die Nachfass-Sitzung hielt gekuerzte Verlaeufe fuer ganz.
+    u.abgeschnitten = gelesen.length >= IG_SICHTBAR_BLOCK;
     let dazu = 0;
     for (const n of gelesen) {
       let richtung = '?';
@@ -4295,7 +4302,7 @@
       tid: u.tid,
       postfach: u.postfach,
       taskId: u.taskId,
-      // true: Meta gab nur die 20 juengsten heraus, der Verlauf ist laenger.
+      // true: nur die 20 juengsten gelesen (Meta oder Ansicht), der Verlauf kann laenger sein.
       abgeschnitten: !!u.abgeschnitten,
       // kennung | nutzer | handle | api — woran der Task gefunden wurde.
       zuordnung: u.zuordnung || 'kennung',
