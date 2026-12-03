@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.3
+// @version      11.4
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.3';
+  const VERSION = '11.4';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -8261,10 +8261,28 @@
     if (!taskId || kiTagLaeuft.has(taskId)) return Promise.resolve(false);
     if (Date.now() - (kiTagFehler.get(taskId) || 0) < KI_TAG_PAUSE) return Promise.resolve(false);
     kiTagLaeuft.add(taskId);
-    return cuTagSetzen(taskId, KI_TAG, '', false)
-      .then(() => {
-        for (const t of alleTasks()) {
-          if (t.taskId === taskId && Array.isArray(t.tags)) t.tags = t.tags.filter((x) => x !== KI_TAG);
+    // Seit 11.4 direkt per DELETE und danach nachgelesen. cuTagSetzen() hat
+    // Fehler ohne „wiederholbar"/„blockierend" (etwa 400 oder 404) still als
+    // „war gar nicht dran" verbucht — dann stand „entfernt" da, obwohl der Tag
+    // blieb. Jetzt erscheint jeder Fehler als Meldung, und haengt der Tag nach
+    // dem DELETE noch am Task, ebenfalls.
+    const pfad = '/task/' + encodeURIComponent(taskId);
+    const hatTag = (t) => ((t && t.tags) || []).some((x) => String((x && x.name) || '').toLowerCase() === KI_TAG);
+    // Fehlt der Tag im lokalen Stand (der nur alle zwei Minuten erneuert
+    // wird), erst bei ClickUp nachsehen — kein DELETE und keine Meldung, wenn
+    // er dort auch nicht haengt.
+    const lokal = alleTasks().some((x) => x.taskId === taskId && kiHatTag(x));
+    const vorher = lokal ? Promise.resolve(true) : cuRequest('GET', pfad).then(hatTag);
+    return vorher
+      .then((dran) => {
+        if (!dran) return 'nicht dran';
+        return cuRequest('DELETE', pfad + '/tag/' + encodeURIComponent(KI_TAG)).then(() => cuRequest('GET', pfad));
+      })
+      .then((t) => {
+        if (t === 'nicht dran') return false;
+        if (hatTag(t)) throw new Error('ClickUp hat den Tag nach dem Löschen noch am Task.');
+        for (const x of alleTasks()) {
+          if (x.taskId === taskId && Array.isArray(x.tags)) x.tags = x.tags.filter((y) => y !== KI_TAG);
         }
         if (!leise) toast('Tag „' + KI_TAG + '" entfernt (' + warum + ').');
         return true;
@@ -8308,10 +8326,23 @@
   // Wird beim Druecken von Enter im Nachrichtenfeld oder beim Klick auf
   // „Senden" aufgerufen — *bevor* Instagram das Feld leert. Was im Feld
   // steht, spielt keine Rolle, nur dass etwas drinsteht.
+  //
+  // Seit 11.4 auch in der Business Suite (normal und Partner-Nachrichten).
+  // Bis dahin lief alles ueber kiTaskJetzt(), das nur instagram.com kennt —
+  // wer dort sendete, behielt den Tag. Dort gibt es weder Vorlagen-Menue noch
+  // Einfuegen, also nur Tag und Vermerk, keine gesendete Fassung.
   function kiSendenErkannt() {
     const feld = vlFeld();
     const text = feld ? String(feld.innerText || feld.textContent || '') : '';
     if (!text.trim()) return;
+    if (!isIG()) {
+      const t = kiTaskBS();
+      if (!t) return;
+      const offen = kiOffen(t.taskId);
+      if (offen) kiErledigen(offen.id, 'gesendet');
+      if (kiHatTag(t) || offen) kiTagAbnehmen(t.taskId, 'Nachricht gesendet');
+      return;
+    }
     const m = IG_OFFEN.exec(location.pathname);
     if (!m) return;
     const e = kiEinfuegungen.get(m[2]) || null;
@@ -8323,7 +8354,9 @@
     const eingefuegt = e && e.tid === m[2] && e.taskId === task.taskId && e.id ? e : null;
     if (d) kiErledigen(d.id, 'gesendet');
     else if (eingefuegt) kiErledigen(eingefuegt.id, 'gesendet');
-    if (kiHatTag(task)) kiTagAbnehmen(task.taskId, 'Nachricht gesendet');
+    // Auch wenn der Tag im lokalen Stand (noch) fehlt, aber ein Entwurf offen
+    // oder eingefuegt war: Der Stand wird nur alle zwei Minuten erneuert.
+    if (kiHatTag(task) || d || eingefuegt) kiTagAbnehmen(task.taskId, 'Nachricht gesendet');
     // Ein eingefuegter Entwurf wurde abgeschickt — so, wie er jetzt im Feld
     // steht, also mit Josias Aenderungen. Das haengt als Antwort am
     // KI-Kommentar, damit die Nachfass-Sitzung aus den Aenderungen lernt (11.0).
@@ -8433,6 +8466,20 @@
     if (!m) return null;
     const f = sammlerTask(m[2]);
     return f && f.task && !f.task.leiche ? f.task : null;
+  }
+
+  // Der Task zur offenen Unterhaltung in der Business Suite (11.4), nur fuer
+  // das Senden: erst die Kennung aus der Adresse (selected_item_id), sonst der
+  // Handle aus der Kontaktkarte — aber nur, wenn genau ein Task ihn traegt.
+  function kiTaskBS() {
+    if (isIG() || !isInbox()) return null;
+    const tid = offenerThread();
+    const direkt = tid && cuTasks[tid];
+    if (direkt && !direkt.leiche) return direkt;
+    const h = String(handleAusKarte() || '').toLowerCase();
+    if (!h) return null;
+    const treffer = alleTasks().filter((x) => !x.leiche && String(handleVonTask(x) || '').toLowerCase() === h);
+    return treffer.length === 1 ? treffer[0] : null;
   }
 
   // Ist seit dem Entwurf etwas abgeschickt worden? Gelesen wird der sichtbare

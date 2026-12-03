@@ -2048,6 +2048,23 @@ der Unterhaltung dieses Tasks abschickt, nimmt den Tag ab.**
   leert: `keydown` Enter ohne Shift im `div[role="textbox"]` und ein Klick auf
   einen Knopf mit Namen bzw. aria-label „Send“/„Senden“. Beide rufen
   `kiSendenErkannt()`.
+- **Business Suite (11.4).** Bis 11.3 lief `kiSendenErkannt()` nur auf
+  instagram.com: `kiTaskJetzt()` kennt die Business Suite nicht, wer dort
+  sendete, behielt den Tag. Jetzt sucht `kiTaskBS()` den Task über
+  `selected_item_id` (`cuTasks`) und, fehlt die Kennung, über den Handle der
+  Kontaktkarte (`handleAusKarte()`, nur bei genau einem Task). Das Antwortfeld
+  ist dort ebenfalls ein Lexical-`div[role="textbox"]`, der Knopf heißt
+  „Senden“ (gemessen am 02.12.2026). In der Business Suite gibt es kein
+  Einfügen, also auch keine gesendete Fassung, nur Tag und Vermerk.
+- **Abnehmen selbst (11.4, `kiTagAbnehmen()`).** Direkt `DELETE
+  /task/{id}/tag/ki-entwurf` (beides URL-kodiert) mit dem im Skript
+  hinterlegten ClickUp-Token, danach `GET /task/{id}` zur Kontrolle. Bis 11.3
+  lief es über `cuTagSetzen()`, das Fehler ohne „wiederholbar“/„blockierend“
+  (z. B. 400, 404) still als „war gar nicht dran“ verbuchte; dann stand
+  „entfernt“ da, obwohl der Tag blieb. Jetzt wird jeder Fehler gemeldet, auch
+  ein Tag, der nach dem DELETE noch dran ist. Fehlt der Tag im lokalen Stand
+  (der nur alle zwei Minuten neu geladen wird), aber ein Entwurf war offen oder
+  eingefügt, wird erst per GET nachgesehen und nur bei Bedarf gelöscht.
 - Dort gilt nur: Das Feld ist nicht leer, eine Unterhaltung ist offen, ihr Task
   ist eindeutig (`kiTaskJetzt()`, derselbe Weg wie beim Sammler) und trägt den
   Tag. Dann folgt `cuTagSetzen(taskId, ki-entwurf, , false)`, also DELETE.

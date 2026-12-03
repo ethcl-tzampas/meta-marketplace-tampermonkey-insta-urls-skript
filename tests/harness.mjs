@@ -72,6 +72,8 @@ export async function starte({
   stati = null,            // [{ status, color, orderindex }] die Status der Liste
   vorlagen = null,         // [{ id, titel, text, wer }] legt die Liste „Standardnachrichten" an
   download = null,         // 'ok' | Fehlercode: stellt GM_download bereit (11.0)
+  bsFeld = false,          // Business Suite: Antwortfeld und „Senden"-Knopf (11.4)
+  tagFehler = null,        // Statuscode, mit dem DELETE auf einen Tag scheitert (11.4)
 } = {}) {
   // Die vier festen Threads bleiben unangetastet, damit bestehende Pruefungen
   // ihre Zeilenzahl behalten. Wer eine fuenfte Unterhaltung braucht — etwa um
@@ -85,7 +87,9 @@ export async function starte({
     + '<div class="h">' + c.handle + '</div><div class="meta">1234 Follower</div></div>').join('');
   const body = markt
     ? '<body><div id="markt">' + karten + '</div></body>'
-    : '<body><div id="liste">' + threads.map((t) => zeile(t.title, 'Hallo')).join('') + '</div>' + seitenleiste + '</body>';
+    : '<body><div id="liste">' + threads.map((t) => zeile(t.title, 'Hallo')).join('') + '</div>' + seitenleiste
+      + (bsFeld ? '<div id="bsfeld"><div role="textbox" contenteditable="true"></div>'
+        + '<div role="button" aria-label="Senden">Senden</div></div>' : '') + '</body>';
   if (voriges) { try { voriges.close(); } catch { /* schon zu */ } }
   // Instagram bringt eine eigene Liste mit: andere Struktur, andere Domain.
   // Die Zeile traegt ihren Text in getrennten Elementen, genau wie dort.
@@ -567,6 +571,7 @@ export async function starte({
       if (!t) return { status: 404, responseText: '' };
       if (methode === 'POST') { if (!t.tags.includes(name)) t.tags.push(name); return ok(); }
       if (methode === 'DELETE') {
+        if (tagFehler) return { status: tagFehler, responseText: JSON.stringify({ err: 'Testfehler', ECODE: 'TEST_1' }) };
         if (!t.tags.includes(name)) return { status: 404, responseText: '' };
         t.tags = t.tags.filter((x) => x !== name);
         return ok();

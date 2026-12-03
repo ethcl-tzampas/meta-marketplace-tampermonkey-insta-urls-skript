@@ -6217,6 +6217,78 @@ gruppe('KI-Antwort: ohne Tag am Task wird beim Senden nichts entfernt');
   pruefe('Kein DELETE', !aufrufe.some((a) => a.methode === 'DELETE'), '');
 }
 
+// 11.4: Senden in der Business Suite nimmt den Tag ab; Fehler werden gemeldet;
+// ein lokal veralteter Stand ohne Tag verhindert das Abnehmen nicht mehr.
+const bsKiTask = (extra = {}) => ({ id: 'b1', name: 'zzz.bs — BS', status: 'erste ware versendet', farbe: '#b660e0',
+  beschreibung: beschreibungMit('T1'), tags: ['ki-entwurf'], ...extra });
+const bsSenden = async (w, doc, wie) => {
+  doc.querySelector('div[role="textbox"]').textContent = 'Hallo aus der Business Suite';
+  if (wie === 'knopf') klick(w, doc.querySelector('#bsfeld [aria-label="Senden"]'));
+  else enter(w, doc);
+  await warte(w, 800);
+};
+const tagWegBei = (aufrufe, id) => aufrufe.some((a) => a.methode === 'DELETE' && a.pfad === '/task/' + id + '/tag/ki-entwurf');
+
+gruppe('KI-Tag: Senden in der Business Suite per Enter nimmt ihn ab (11.4)');
+{
+  const { doc, w, aufrufe, serverTasks } = await starte({
+    pfad: '/latest/inbox/all/?selected_item_id=T1', speicher: MIT_CLICKUP, bsFeld: true, tasks: [bsKiTask()],
+  });
+  await warte(w, 3000);
+  await bsSenden(w, doc, 'enter');
+  pruefe('DELETE auf den Tag', tagWegBei(aufrufe, 'b1'), JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  pruefe('Tag am Task weg', !serverTasks[0].tags.includes('ki-entwurf'), JSON.stringify(serverTasks[0].tags));
+  pruefe('Danach nachgelesen', aufrufe.some((a) => a.methode === 'GET' && a.pfad === '/task/b1'), '');
+  pruefe('Meldung „entfernt"', /entfernt/.test(doc.getElementById('igfu-toast')?.textContent || ''), doc.getElementById('igfu-toast')?.textContent);
+}
+
+gruppe('KI-Tag: Senden in der Business Suite per Knopf, Task über die Kontaktkarte (11.4)');
+{
+  const { doc, w, aufrufe, serverTasks } = await starte({
+    pfad: '/latest/inbox/all/', speicher: MIT_CLICKUP, bsFeld: true, karte: { handle: 'zzz.bs' },
+    tasks: [bsKiTask({ beschreibung: beschreibungMit('T9') + '\nigfu-handle: zzz.bs' })],
+  });
+  await warte(w, 3000);
+  await bsSenden(w, doc, 'knopf');
+  pruefe('DELETE auf den Tag', tagWegBei(aufrufe, 'b1'), JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  pruefe('Tag am Task weg', !serverTasks[0].tags.includes('ki-entwurf'), JSON.stringify(serverTasks[0].tags));
+}
+
+gruppe('KI-Tag: Business Suite ohne Tag am Task — nichts gelöscht (11.4)');
+{
+  const { doc, w, aufrufe } = await starte({
+    pfad: '/latest/inbox/all/?selected_item_id=T1', speicher: MIT_CLICKUP, bsFeld: true, tasks: [bsKiTask({ tags: [] })],
+  });
+  await warte(w, 3000);
+  await bsSenden(w, doc, 'enter');
+  pruefe('Kein DELETE', !aufrufe.some((a) => a.methode === 'DELETE'), '');
+}
+
+gruppe('KI-Tag: ein Fehler beim Entfernen erscheint als Meldung (11.4)');
+{
+  const { doc, w, serverTasks } = await starte({
+    pfad: '/latest/inbox/all/?selected_item_id=T1', speicher: MIT_CLICKUP, bsFeld: true, tasks: [bsKiTask()], tagFehler: 400,
+  });
+  await warte(w, 3000);
+  await bsSenden(w, doc, 'enter');
+  const t = doc.getElementById('igfu-toast')?.textContent || '';
+  pruefe('Meldung „konnte nicht entfernt werden" mit Grund', /konnte nicht entfernt werden.*400.*Testfehler/.test(t), t);
+  pruefe('Tag noch dran', serverTasks[0].tags.includes('ki-entwurf'), JSON.stringify(serverTasks[0].tags));
+}
+
+gruppe('KI-Tag: lokaler Stand ohne Tag, in ClickUp aber dran — wird trotzdem abgenommen (11.4)');
+{
+  const { doc, w, aufrufe, serverTasks } = await kiStart();
+  await warte(w, 3500);
+  // Die Nachfass-Sitzung setzt den Tag erst nach dem Laden der Seite.
+  serverTasks[0].tags.push('ki-entwurf');
+  doc.querySelector('div[role="textbox"]').textContent = 'Hallo!';
+  enter(w, doc);
+  await warte(w, 800);
+  pruefe('DELETE auf den Tag', tagWeg(aufrufe), JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  pruefe('Tag am Task weg', !serverTasks[0].tags.includes('ki-entwurf'), JSON.stringify(serverTasks[0].tags));
+}
+
 gruppe('KI-Antwort: Rückfall — eigene Nachricht nach dem Entwurf im Verlauf nimmt den Tag ab (10.7)');
 {
   const { w, aufrufe, store } = await kiStart({

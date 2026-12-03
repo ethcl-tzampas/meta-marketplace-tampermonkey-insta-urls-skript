@@ -1267,8 +1267,15 @@ Skript nimmt den Tag wieder ab,
   du eine solche Unterhaltung selbst, geht er ebenfalls ab.
 - bei „Verwerfen“, damit die Liste sich leert.
 
-Klappt das Entfernen nicht, etwa weil ClickUp nicht erreichbar ist, kommt
-eine Meldung, und der Tag bleibt stehen.
+Das gilt seit 11.4 auch, wenn du **in der Business Suite** sendest (normale
+Nachrichten und Partner-Nachrichten), per Enter oder mit „Senden“. Bis 11.3
+blieb der Tag dort stehen.
+
+Klappt das Entfernen nicht, etwa weil ClickUp nicht erreichbar ist oder den
+Token ablehnt, kommt **immer** eine Meldung „Tag „ki-entwurf“ konnte nicht
+entfernt werden: …“ mit dem Grund, und der Tag bleibt stehen. Seit 11.4 prüft
+das Skript nach dem Löschen nach, ob der Tag wirklich weg ist. Klappt alles,
+steht unten „Tag „ki-entwurf“ entfernt (Nachricht gesendet).“
 
 **Deine gesendete Fassung (seit 11.0).** Schickst du eine eingefügte
 KI-Antwort ab, egal ob geändert oder nicht, hängt das Skript den Text, den du
