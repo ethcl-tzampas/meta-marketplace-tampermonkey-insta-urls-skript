@@ -2445,7 +2445,7 @@ Nachfass-Sitzung aus seinen Überarbeitungen lernen.
   Prüfstand setzt ihn standardmäßig auf aus, sonst liefe er nach 12 Uhr in
   jedem Instagram-Test los.
 - Sperre über `nachfass:auto:tag:v1` = `{ tag, tab, wann }`. Ein Tab trägt
-  sich mit einer zufälligen Tab-Kennung ein, wartet 1,5 s und läuft nur, wenn
+  sich mit seiner Tab-Kennung (`tabKennung`, siehe unten) ein, wartet 1,5 s und läuft nur, wenn
   er danach noch eingetragen ist. Die Sperre gilt ab dem Eintragen, ein
   abgebrochener Lauf startet am selben Tag also nicht neu.
 - Dann `faelligeVerlaeufeHolen({ auto: true })`: Meta, dann der Tab-Lauf ohne
@@ -2466,9 +2466,30 @@ Nachfass-Sitzung aus seinen Überarbeitungen lernen.
   Namen behandeln, ist nicht dokumentiert. Die Tagessitzung sucht deshalb
   rekursiv unter Downloads nach `*nachfass-korb-*.json`.
 - „Korb exportieren“ ruft `korbExportierenKnopf()` auf: erst `korbAblegen('hand')`,
-  bei Fehler der alte normale Download (`korbExportieren()`).
+  bei Fehler der alte normale Download (`korbExportieren()`). Ohne `GM_download`
+  gleich der normale Download, bei `'gesperrt'` nichts (11.5).
 - Der Korb kann bei einer gescheiterten Ablage in der nächsten Datei wieder
   auftauchen. Die Tagessitzung entdoppelt über `tid` und die Nachrichten-`id`.
+
+**Ein Lauf, ein Tab, eine Datei (11.5).** Beim ersten echten Lauf am
+02.12.2026 entstanden zwei Dateien mit fast gleichem Inhalt, und der Lauf
+brach nach wenigen Unterhaltungen ab. Ursache: Der Tab-Lauf
+(`nachfass:lauf:v1`) liegt im gemeinsamen GM-Speicher, und `laufTakt()` lief
+in **jedem** instagram.com-Tab. Ein zweiter Tab sah dort eine andere
+Unterhaltung, wertete das als „Josia hat selbst geklickt“, brach ab und legte
+ab, während der erste Tab ebenfalls ablegte.
+- `tabKennung`: je Tab eine Kennung im `sessionStorage` (`igfu-tab`), übersteht
+  das Neuladen desselben Tabs, nicht aber einen neuen Tab.
+- `laufStarten()` schreibt `tab: tabKennung` in den Lauf. `laufTakt()` macht nur
+  weiter, wenn `laufHier(l)` gilt. Ein Lauf ohne `tab` (aus Versionen vor 11.5)
+  gilt überall. Die Stopp-Zeile zeigen alle Tabs, **Stopp** wirkt überall.
+- `korbAblegen(art)` nimmt vorher die Sperre `nachfass:ablage:sperre:v1` =
+  `{ tab, wann }` (120 s), wartet 0,8 s und prüft, ob sie noch ihm gehört.
+  Sonst gibt sie `'gesperrt'` zurück und legt nichts ab, der Korb bleibt. Im
+  selben Tab verhindert `ablageLaeuft` eine zweite Ablage. Die eigentliche
+  Ablage steht in `korbAblegenJetzt(art)`.
+- Nicht geklärt: Eine der beiden Dateien hatte statt des Unterordners einen
+  Unterstrich im Namen. Die Tagessitzung sucht ohnehin beide Formen.
 
 **Gesendete Fassung** (`kiFassungSichern()`):
 - Das Format ist mit der Nachfass-Sitzung abgestimmt (02.12.2026). Sie wertet

@@ -644,10 +644,15 @@ einmal am Tag, auch wenn mehrere Tabs offen sind.
    links steht „Nachfass-Lauf: 3 von N · Stopp“. Mit **Stopp** brichst du ab.
    Klickst du selbst eine andere Unterhaltung an, hält der Lauf ebenfalls an.
    Die geöffneten Unterhaltungen gelten danach als gelesen.
+   Seit 11.5 arbeitet nur der Tab, in dem der Lauf gestartet ist. Andere
+   instagram.com-Tabs zeigen die Stopp-Zeile auch, lassen den Lauf aber in
+   Ruhe. Was du dort anklickst, hält ihn nicht an. Am sichersten ist trotzdem
+   nur ein instagram.com-Tab während des Laufs.
 3. Am Ende legt es die Datei **von selbst** ab:
    `Downloads\tzampas-nachfass\nachfass-korb-<Datum>-<Uhrzeit>.json`. Ohne
    Speichern-Dialog, ohne Knopf. Danach ist der Korb leer. Auch ein gestoppter
-   Lauf legt ab, was er bis dahin hat.
+   Lauf legt ab, was er bis dahin hat. Pro Lauf entsteht genau eine Datei
+   (seit 11.5).
 
 Die Nachfass-Sitzung liest die Datei bei ihrem Tageslauf und löscht sie
 danach. Du musst nichts hochladen.

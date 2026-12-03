@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.4
+// @version      11.5
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.4';
+  const VERSION = '11.5';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -4394,7 +4394,36 @@
 
   // art: 'auto' (Tageslauf) oder 'hand' (Knopf). Gibt 'ok', 'leer' oder
   // 'fehler' zurueck.
+  // Hoechstens eine Ablage zugleich, ueber alle Tabs (11.1). Am 02.12.2026
+  // legten zwei Tabs 3 s nacheinander je eine Datei mit fast demselben Korb
+  // ab. Die Sperre verfaellt nach zwei Minuten, falls ein Tab mittendrin
+  // geschlossen wird.
+  const ABLAGE_SPERRE = 'nachfass:ablage:sperre:v1';   // { tab, wann }
+  const ABLAGE_SPERRE_MS = 120000;
+  let ablageLaeuft = false;
+
   async function korbAblegen(art) {
+    if (ablageLaeuft) return 'gesperrt';
+    const fremd = GM_getValue(ABLAGE_SPERRE, null);
+    if (fremd && fremd.tab !== tabKennung && Date.now() - fremd.wann < ABLAGE_SPERRE_MS) {
+      if (art === 'hand') toast('Ein anderer Tab legt gerade den Korb ab. Gleich noch einmal versuchen.');
+      return 'gesperrt';
+    }
+    ablageLaeuft = true;
+    try {
+      GM_setValue(ABLAGE_SPERRE, { tab: tabKennung, wann: Date.now() });
+      await pause(800);
+      const s = GM_getValue(ABLAGE_SPERRE, null);
+      if (!s || s.tab !== tabKennung) return 'gesperrt';   // ein anderer Tab war schneller
+      return await korbAblegenJetzt(art);
+    } finally {
+      const s = GM_getValue(ABLAGE_SPERRE, null);
+      if (s && s.tab === tabKennung) GM_setValue(ABLAGE_SPERRE, null);
+      ablageLaeuft = false;
+    }
+  }
+
+  async function korbAblegenJetzt(art) {
     const z = korbZahlen();
     if (!z.unterhaltungen) {
       GM_setValue(ABLAGE, { wann: Date.now(), ok: true, leer: true, art });
@@ -4439,6 +4468,8 @@
   // Der Knopf „Korb exportieren": erst in den Ordner, sonst wie bisher als
   // normaler Download.
   async function korbExportierenKnopf() {
+    // Ohne GM_download gibt es keinen Ordner — gleich der normale Download.
+    if (typeof GM_download !== 'function') { korbExportieren(); return; }
     const r = await korbAblegen('hand');
     if (r === 'fehler') korbExportieren();
   }
@@ -4678,6 +4709,26 @@
   const laufSpeichern = (l) => GM_setValue(LAUF, l);
   const seiteGeladen = Date.now();
 
+  // Eine Kennung fuer diesen Browser-Tab, die das Neuladen beim Wechsel der
+  // Unterhaltung ueberlebt (sessionStorage gilt je Tab). Der Lauf-Zustand im
+  // GM-Speicher gilt dagegen fuer *alle* Tabs. Bis 11.0 arbeitete deshalb
+  // jeder offene instagram.com-Tab am Lauf mit: Ein zweiter Tab, der eine
+  // andere Unterhaltung zeigte, hielt das fuer „woanders hingeklickt", brach
+  // den Tageslauf am 02.12.2026 nach 13 von 246 ab und legte parallel eine
+  // zweite Datei ab (11.1).
+  const tabKennung = (() => {
+    const neu = () => 'tab-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
+    try {
+      let k = sessionStorage.getItem('igfu-tab');
+      if (!k) { k = neu(); sessionStorage.setItem('igfu-tab', k); }
+      return k;
+    } catch {
+      return neu();
+    }
+  })();
+  // Gehoert der Lauf diesem Tab? Alte Zustaende ohne Kennung: ja.
+  const laufHier = (l) => !!l && (!l.tab || l.tab === tabKennung);
+
   // Ziele: jede Instagram-Kennung am Task. Partner-Unterhaltungen lassen sich
   // auch unter der normalen Adressform oeffnen (Abschnitt 3b).
   function laufZiele(tasks) {
@@ -4702,7 +4753,7 @@
 
   function laufStarten(ziele, ohne, auto) {
     if (!ziele.length) return false;
-    laufSpeichern({ aktiv: true, auto: !!auto, ziele, i: 0, start: Date.now(), ohne: ohne.length, gesammelt: 0, leer: 0 });
+    laufSpeichern({ aktiv: true, auto: !!auto, tab: tabKennung, ziele, i: 0, start: Date.now(), ohne: ohne.length, gesammelt: 0, leer: 0 });
     laufGeheZu(ziele[0].tid);
     return true;
   }
@@ -4726,6 +4777,9 @@
     // der Lauf das fuer „woanders hingeklickt" und brach ab (im Pruefstand
     // aufgefallen, 10.3).
     if (!l || !l.aktiv || !isIG() || laufUnterwegs || laufWeiter) return;
+    // Nur der Tab, der den Lauf gestartet hat, arbeitet ihn ab (11.1).
+    // Andere Tabs zeigen bloss die Anzeige mit Stopp.
+    if (!laufHier(l)) return;
     const ziel = l.ziele[l.i];
     if (!ziel) { laufAbbrechen('Nachfass-Lauf beendet.'); return; }
     const m = IG_OFFEN.exec(location.pathname);
@@ -4917,7 +4971,7 @@
   const AUTO_STUNDE = 'nachfass:auto:stunde:v1';
   const AUTO_STUNDE_STANDARD = 12;
   // Die Kennung dient nur der Sperre zwischen Tabs, nicht dem Takt.
-  const autoTab = 'tab-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
+  const autoTab = tabKennung;
   const autoAn = () => GM_getValue(AUTO_AN, true) !== false;
   let autoPrueft = false;
 

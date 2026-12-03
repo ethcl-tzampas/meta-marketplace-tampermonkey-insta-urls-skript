@@ -74,6 +74,7 @@ export async function starte({
   download = null,         // 'ok' | Fehlercode: stellt GM_download bereit (11.0)
   bsFeld = false,          // Business Suite: Antwortfeld und „Senden"-Knopf (11.4)
   tagFehler = null,        // Statuscode, mit dem DELETE auf einen Tag scheitert (11.4)
+  tabKennung = null,       // setzt die Tab-Kennung im sessionStorage vor dem Start (11.5)
 } = {}) {
   // Die vier festen Threads bleiben unangetastet, damit bestehende Pruefungen
   // ihre Zeilenzahl behalten. Wer eine fuenfte Unterhaltung braucht — etwa um
@@ -180,6 +181,7 @@ export async function starte({
   });
   const w = dom.window;
   const doc = w.document;
+  if (tabKennung) w.sessionStorage.setItem('igfu-tab', tabKennung);
 
   // jsdom misst nichts und liefert ueberall Hoehe 0. Die Verfassen-Zeile
   // braucht aber eine Hoehe unter 120, sonst findet vlZeile() sie nicht —

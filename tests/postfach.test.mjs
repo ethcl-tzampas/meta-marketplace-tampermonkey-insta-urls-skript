@@ -5905,6 +5905,74 @@ gruppe('Tab-Lauf: liest mit und geht zur nächsten Unterhaltung');
   pruefe('Der Lauf steht auf der zweiten Unterhaltung', l && l.aktiv && l.i === 1 && l.gesammelt === 1, JSON.stringify(l));
 }
 
+// 11.5: Nur der startende Tab arbeitet den Lauf ab.
+gruppe('Tab-Lauf: ein anderer Tab mit anderer Unterhaltung bricht den Lauf nicht ab (11.5)');
+{
+  const { w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, tab: 'tab-anderer', i: 3, start: Date.now(), ohne: 0,
+      gesammelt: 3, leer: 0, ziele: [1, 2, 3, 4].map((n) => ({ tid: '90000000000330' + n, taskId: 's1' })) } },
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask()],
+    tabKennung: 'tab-dieser',
+    download: 'ok',
+  });
+  await warte(w, 6000);
+  const l = laufVon(store);
+  pruefe('Lauf läuft weiter, unverändert', l && l.aktiv === true && l.i === 3, JSON.stringify(l));
+  pruefe('Keine Ablage aus diesem Tab', !(w.__downloads || []).length, '');
+  pruefe('Die Stopp-Anzeige steht trotzdem da', !!w.document.querySelector('.igfu-lauf:not([hidden])'), '');
+}
+
+gruppe('Tab-Lauf: der startende Tab arbeitet weiter (11.5)');
+{
+  const zweite = '900000000003344';
+  const { w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, tab: 'tab-dieser', i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0,
+      ziele: [{ tid: SAMMEL_TID, taskId: 's1' }, { tid: zweite, taskId: 's1' }] } },
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask()],
+    tabKennung: 'tab-dieser',
+  });
+  await warte(w, 5600);
+  const l = laufVon(store);
+  pruefe('Weiter zur zweiten Unterhaltung', l && l.aktiv && l.i === 1, JSON.stringify(l));
+}
+
+gruppe('Ablage: liegt die Sperre bei einem anderen Tab, legt dieser Tab nicht ab (11.5)');
+{
+  const { doc, w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:ablage:sperre:v1': { tab: 'tab-anderer', wann: Date.now() },
+      'nachfass:korb:v1': { unterhaltungen: { [SAMMEL_TID]: { tid: SAMMEL_TID, erfasst: Date.now(), nachrichten: { a: { zeit: 1, von: 'ich', art: 'text', text: 'x' } } } } } },
+    ig: [SAMMEL_ZEILE], tasks: [sammelTask()], download: 'ok', tabKennung: 'tab-dieser',
+  });
+  await warte(w, 300);
+  let anker = false;
+  doc.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('a[download]')) { e.preventDefault(); anker = true; } }, true);
+  await klickKnopf(w, doc, 'Korb exportieren');
+  await warte(w, 1500);
+  pruefe('Kein Download', !(w.__downloads || []).length && !anker, '');
+  pruefe('Korb erhalten', !!korbVon(store)[SAMMEL_TID], '');
+}
+
+gruppe('Ablage: zweimal kurz nacheinander ergibt genau eine Datei (11.5)');
+{
+  const { doc, w, store } = await starte({
+    speicher: { ...MIT_CLICKUP,
+      'nachfass:korb:v1': { unterhaltungen: { [SAMMEL_TID]: { tid: SAMMEL_TID, erfasst: Date.now(), nachrichten: { a: { zeit: 1, von: 'ich', art: 'text', text: 'x' } } } } } },
+    ig: [SAMMEL_ZEILE], tasks: [sammelTask()], download: 'ok',
+  });
+  await warte(w, 300);
+  await klickKnopf(w, doc, 'Korb exportieren');
+  await klickKnopf(w, doc, 'Korb exportieren');
+  await warte(w, 2000);
+  pruefe('Genau ein Download', (w.__downloads || []).length === 1, JSON.stringify((w.__downloads || []).map((d) => d.name)));
+  pruefe('Sperre wieder frei', !store.get('nachfass:ablage:sperre:v1'), JSON.stringify(store.get('nachfass:ablage:sperre:v1')));
+}
+
 gruppe('Tab-Lauf: am Ende eine Zusammenfassung mit Gründen');
 {
   const { doc, w, store } = await starte({
@@ -6493,7 +6561,7 @@ gruppe('Korb exportieren: mit GM_download in den Ordner, ohne normalen Download'
   let anker = false;
   doc.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('a[download]')) { e.preventDefault(); anker = true; } }, true);
   await klickKnopf(w, doc, 'Korb exportieren');
-  await warte(w, 300);
+  await warte(w, 1500);
   const dl = w.__downloads || [];
   pruefe('In den Ordner', dl.length === 1 && /^tzampas-nachfass\//.test(dl[0].name), JSON.stringify(dl.map((d) => d.name)));
   pruefe('Kein zusätzlicher normaler Download', !anker, '');
