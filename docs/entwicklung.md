@@ -2007,12 +2007,20 @@ zusätzlich zum Menü-Eintrag. Eingefügt wird über denselben Weg wie beim Klic
   sichtbar, das Feld leer (`kiFeldLeer()`), der Verlauf sichtbar
   (`igNachrichtenLesen()` nicht leer). Direkt davor läuft
   `kiGesendetPruefen()`; ist der Entwurf damit erledigt, passiert nichts.
-- Kein Lauf: weder `nachfass:lauf:v1` aktiv noch `laufUnterwegs`,
-  `holtLaeuft` oder `laeuftDurchlauf`. Jede Kennung, die während eines Laufs
-  offen war oder mit aktivem Lauf geladen wurde, landet in `kiAutoGesperrt` und
-  bleibt für diese Seite gesperrt. Sonst bliebe nach dem Tageslauf in jeder
-  geöffneten Unterhaltung ein ungesendeter Entwurf stehen (Instagram behält
-  ihn je Unterhaltung).
+- Kein Lauf **in diesem Tab**: weder ein aktiver `nachfass:lauf:v1`, der
+  diesem Tab gehört (`laufHier()`), noch `laufUnterwegs`. Jede Kennung, die
+  währenddessen offen war oder mit so einem Lauf geladen wurde, landet in
+  `kiAutoGesperrt` und bleibt für diese Seite gesperrt. Sonst bliebe nach dem
+  Tageslauf in jeder geöffneten Unterhaltung ein ungesendeter Entwurf stehen
+  (Instagram behält ihn je Unterhaltung).
+- **Fehler bis 11.7 (behoben in 11.8):** Gesperrt wurde, sobald *irgendwo* ein
+  Lauf aktiv war, und auch während `holtLaeuft` (Meta-Abruf) und
+  `laeuftDurchlauf`. Seit 11.5 arbeitet aber nur der startende Tab den Lauf ab,
+  der Zustand „aktiv“ liegt im gemeinsamen GM-Speicher. Lief der Tageslauf in
+  einem anderen Tab oder blieb ein abgebrochener Lauf als aktiv stehen, wurde in
+  Josias Arbeits-Tab jede geöffnete Unterhaltung gesperrt. Josia am 10.12.2026:
+  „oft wird der Text nicht ins Eingabefeld geschrieben“. Meta-Abruf und
+  Durchlauf öffnen keine Unterhaltung und sperren deshalb nicht mehr.
 - Höchstens einmal je Kommentar und Kennung (`ki:auto:v1`,
   Schlüssel `<kommentarId>|<tid>`), vermerkt **vor** dem Einfügen. Gelöschter
   Text kommt so nicht wieder. War der Entwurf schon per Menü eingefügt
@@ -2105,6 +2113,15 @@ geantwortet, soll er automatisch weg. Umgesetzt mit denselben Wegen wie bei
   eigene Nachricht danach nimmt den Tag ab. Ohne solchen Kommentar gibt es
   keinen Rückfall, nur das Senden selbst.
 - „Verwerfen“ nimmt nur `ki-entwurf` ab, nie `manuell-entscheiden`.
+
+### Altes Einzelskript „Standardnachrichten“ (11.8)
+
+Bis 8.0 gab es die Vorlagen als eigenes Skript („Standardnachrichten für
+Instagram“, 0.1/0.2, Klassen `igsn-*`, eigener GM-Speicher). Ist es in
+Tampermonkey noch installiert, steht ein zweiter Knopf „⚡︎ Vorlagen“ in der
+Verfassen-Zeile, dessen Liste leer ist. `vlAltSkript()` blendet `.igsn-knopf`
+aus und meldet einmal je Seite, dass es gelöscht werden kann. Löschen kann nur
+Josia in Tampermonkey.
 
 ## 9c. Das Einstellungs-Formular (9.9)
 

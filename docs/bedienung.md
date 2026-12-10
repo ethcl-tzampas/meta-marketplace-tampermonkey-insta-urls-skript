@@ -1244,6 +1244,9 @@ sendet nie selbst.
   nicht wieder. Einfügen kannst du ihn dann jederzeit über „⚡︎ Vorlagen“.
 - **Nicht** bei Unterhaltungen, die der Nachfass-Lauf (Tageslauf oder „Fällige
   Verläufe holen“) selbst öffnet, sondern nur bei denen, die du öffnest.
+  Seit 11.8 gilt das nur noch für den Tab, in dem der Lauf läuft. Bis 11.7
+  wurde in allen Tabs nichts eingefügt, solange irgendwo ein Lauf lief oder
+  ein abgebrochener Lauf hängen geblieben war. Daher kam der Text oft nicht.
 - Nicht, wenn du seit dem Entwurf schon geschrieben hast.
 - Nur auf instagram.com (normales und Partner-Postfach). In der Business Suite
   gibt es weder das Vorlagen-Menü noch diesen Weg.
@@ -1301,6 +1304,15 @@ Nachfass-Sitzung lernt daraus, wie du formulierst. Es geht nur dein eigener
 Text dorthin, nichts vom Gegenüber. Elfstellige Zahlen und IBANs werden wie
 im Korb entfernt. Schreibst du einen ganz eigenen Text, ohne die KI-Antwort
 einzufügen, wird nichts abgelegt.
+
+### Zwei Knöpfe „⚡︎ Vorlagen“?
+
+Dann ist das alte Skript **„Standardnachrichten für Instagram“** noch in
+Tampermonkey installiert. Die Vorlagen sind seit 8.0 hier eingebaut, das alte
+Skript hat keine und zeigt eine leere Liste. Seit 11.8 blendet das Skript
+dessen Knopf aus und meldet es einmal. Lösch es so: Tampermonkey-Symbol →
+**Dashboard** → Reiter **Installierte Userscripts** → bei „Standardnachrichten
+für Instagram“ rechts auf das **Papierkorb-Symbol** klicken und bestätigen.
 
 ### Wo die Vorlagen liegen
 

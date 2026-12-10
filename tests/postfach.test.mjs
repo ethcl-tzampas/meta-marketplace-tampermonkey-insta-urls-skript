@@ -6221,6 +6221,31 @@ gruppe('KI-Antwort: vom Nachfass-Lauf geöffnet — nichts eingefügt (11.3)');
   pruefe('Nichts vermerkt', Object.keys(kiAuto(store)).length === 0, JSON.stringify(kiAuto(store)));
 }
 
+gruppe('KI-Antwort: ein Lauf in einem anderen Tab sperrt das Einfügen hier nicht (11.8)');
+{
+  const { doc, w, store } = await kiStart({
+    igVerlauf: KI_VERLAUF_ALT,
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, tab: 'tab-anderer', ziele: [{ tid: '900000000009999', taskId: 'x9' }], i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0 } },
+  });
+  await warte(w, 6000);
+  pruefe('Genau der Entwurfstext steht im Feld', kiFeld(doc) === KI_TEXT, JSON.stringify(kiFeld(doc)));
+  pruefe('Je Unterhaltung und Fassung vermerkt', Object.keys(kiAuto(store)).length === 1, JSON.stringify(kiAuto(store)));
+}
+
+gruppe('Vorlagen: der Knopf des alten Einzelskripts wird ausgeblendet und gemeldet (11.8)');
+{
+  const { doc, w } = await kiStart();
+  const alt = doc.createElement('button');
+  alt.className = 'igsn-knopf';
+  alt.textContent = '⚡︎ Vorlagen';
+  doc.getElementById('vzeile').appendChild(alt);
+  await warte(w, 2500);
+  pruefe('Alter Knopf ausgeblendet', alt.style.display === 'none', alt.getAttribute('style'));
+  pruefe('Eigener Knopf steht da', !!doc.querySelector('.igfu-vl-knopf'), '');
+  pruefe('Hinweis auf das alte Skript', /Standardnachrichten für Instagram/.test(doc.getElementById('igfu-toast')?.textContent || ''),
+    doc.getElementById('igfu-toast')?.textContent);
+}
+
 gruppe('KI-Antwort: per Menü schon eingefügt — kein zweites Mal (11.3)');
 {
   const { doc, w, store } = await kiStart({ igVerlauf: KI_VERLAUF_ALT });

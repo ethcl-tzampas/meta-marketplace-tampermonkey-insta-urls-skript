@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.7
+// @version      11.8
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.7';
+  const VERSION = '11.8';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -8245,7 +8245,26 @@
     verlauf.scrollTop = verlauf.scrollHeight;
   }
 
+  // Das fruehere Einzelskript „Standardnachrichten für Instagram" (0.1/0.2,
+  // Klassen igsn-*) ist seit 8.0 hier eingebaut. Ist es in Tampermonkey noch
+  // installiert, steht ein zweiter Knopf „⚡︎ Vorlagen" daneben, dessen Liste
+  // leer ist — es hat einen eigenen Speicher ohne Vorlagen. Josia am
+  // 10.12.2026. Das Skript blendet ihn aus und sagt einmal je Seite, dass das
+  // alte Skript geloescht werden kann (11.8).
+  let altSkriptGemeldet = false;
+  function vlAltSkript() {
+    const alt = document.querySelectorAll('.igsn-knopf');
+    if (!alt.length) return;
+    for (const k of alt) k.style.setProperty('display', 'none', 'important');
+    if (altSkriptGemeldet) return;
+    altSkriptGemeldet = true;
+    console.warn('[Markierungen] Das alte Skript „Standardnachrichten für Instagram" läuft noch.');
+    toast('Das alte Skript „Standardnachrichten für Instagram" ist noch in Tampermonkey installiert. '
+      + 'Seinen leeren Vorlagen-Knopf blende ich aus — lösch es in Tampermonkey, die Vorlagen sind hier eingebaut.');
+  }
+
   function vlKnopfSetzen() {
+    if (isIG()) vlAltSkript();
     if (!isIG() || !cuEingerichtet()) return;
     const zeile = vlZeile();
     if (!zeile || zeile.querySelector('.igfu-vl-knopf')) return;
@@ -8664,9 +8683,16 @@
   //   - je Unterhaltung und Entwurfsfassung (Kommentar) hoechstens einmal —
   //     loescht Josia den Text, kommt er nicht wieder
   //   - nicht, wenn der Entwurf schon per Menue eingefuegt war
-  //   - nicht waehrend des Tab-Laufs / Tageslaufs, „Fällige Verläufe holen"
-  //     oder eines Durchlaufs, und nicht in der Unterhaltung, die ein Lauf
-  //     geoeffnet hat — sonst bleiben ueberall Entwuerfe in Instagram stehen
+  //   - nicht in Unterhaltungen, die der Tab-Lauf (auch der Tageslauf) in
+  //     *diesem* Tab geoeffnet hat — sonst bleiben ueberall Entwuerfe in
+  //     Instagram stehen. Seit 11.8 nur noch der Lauf dieses Tabs (laufHier):
+  //     Seit 11.5 arbeitet nur der startende Tab den Lauf ab, „aktiv" steht
+  //     aber im gemeinsamen GM-Speicher. 11.3 bis 11.7 sperrten deshalb in
+  //     Josias Arbeits-Tab jede Unterhaltung, solange irgendwo ein Lauf lief
+  //     oder ein abgebrochener Lauf als aktiv stehen blieb, ebenso waehrend
+  //     des Meta-Abrufs („Fällige Verläufe holen") und eines Durchlaufs, die
+  //     gar keine Unterhaltung oeffnen. Das war der Grund, warum der Entwurf
+  //     oft nicht im Feld stand.
   //   - erst wenn der Verlauf sichtbar ist und kiGesendetPruefen gelaufen ist,
   //     damit ein schon beantworteter Entwurf nicht mehr eingefuegt wird
   // Der Vermerk und der Tag „ki-entwurf" bleiben bis zum Senden (wie beim
@@ -8681,7 +8707,7 @@
     // Die Seite wurde vom Lauf aufgerufen (er navigiert mit Neuladen).
     const l = laufStand();
     const m = IG_OFFEN.exec(location.pathname);
-    if (l && l.aktiv && m) kiAutoGesperrt.add(m[2]);
+    if (l && l.aktiv && laufHier(l) && m) kiAutoGesperrt.add(m[2]);
   }
 
   const kiFeldLeer = (feld) => !String(feld.innerText || feld.textContent || '').trim();
@@ -8707,7 +8733,7 @@
     if (tid !== kiAutoTid) { kiAutoTid = tid; kiAutoSeit = Date.now(); }
     if (!tid) return;
     const l = laufStand();
-    if ((l && l.aktiv) || laufUnterwegs || holtLaeuft || laeuftDurchlauf) { kiAutoGesperrt.add(tid); return; }
+    if ((l && l.aktiv && laufHier(l)) || laufUnterwegs) { kiAutoGesperrt.add(tid); return; }
     if (kiAutoGesperrt.has(tid) || document.visibilityState !== 'visible') return;
     if (Date.now() - kiAutoSeit < KI_AUTO_RUHE) return;
     const task = kiTaskJetzt();
