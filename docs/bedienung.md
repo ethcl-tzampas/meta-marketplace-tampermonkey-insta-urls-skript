@@ -1276,6 +1276,18 @@ Das gilt seit 11.4 auch, wenn du **in der Business Suite** sendest (normale
 Nachrichten und Partner-Nachrichten), per Enter oder mit „Senden“. Bis 11.3
 blieb der Tag dort stehen.
 
+**Tag `manuell-entscheiden` (seit 11.7).** Die Nachfass-Sitzung setzt ihn bei
+Fällen, in denen sie keinen Entwurf schreibt und du selbst entscheidest. Bis
+11.6 musstest du ihn von Hand abnehmen. Jetzt nimmt das Skript ihn ab, sobald
+du in der Unterhaltung dieser Person **irgendeine Nachricht abschickst**: auf
+instagram.com oder in der Business Suite, per Enter oder mit dem
+Senden-Knopf. Unten steht dann „Tag „manuell-entscheiden“ entfernt (Nachricht
+gesendet).“ Er geht außerdem ab, wenn im Verlauf schon eine eigene Nachricht
+**nach** dem letzten Log-Eintrag der Nachfass-Sitzung steht, etwa vom Handy
+gesendet, sobald du die Unterhaltung öffnest oder „Fällige Verläufe holen“
+läuft. „Verwerfen“ eines KI-Entwurfs lässt ihn stehen, denn das ist keine
+Antwort.
+
 Klappt das Entfernen nicht, etwa weil ClickUp nicht erreichbar ist oder den
 Token ablehnt, kommt **immer** eine Meldung „Tag „ki-entwurf“ konnte nicht
 entfernt werden: …“ mit dem Grund, und der Tag bleibt stehen. Seit 11.4 prüft

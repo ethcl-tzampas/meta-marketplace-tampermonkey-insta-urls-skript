@@ -2088,6 +2088,24 @@ der Unterhaltung dieses Tasks abschickt, nimmt den Tag ab.**
 - Das Abnehmen eines Tags ist kein Statuswechsel, deshalb greift die
   Endstatus-Schranke dafür nicht.
 
+**Tag `manuell-entscheiden` (11.7, `TAG_MANUELL`).** Die Nachfass-Sitzung
+setzt ihn bei Fällen ohne Entwurf, in denen Josia entscheidet, und legt dazu
+einen Log-Eintrag ab (Kommentar, beginnt mit `Log`). Bis 11.6 kannte das
+Skript ihn nicht; nur Josia nahm ihn ab. Josia am 10.12.2026: Hat er
+geantwortet, soll er automatisch weg. Umgesetzt mit denselben Wegen wie bei
+`ki-entwurf`:
+- `kiTagAbnehmen()` heißt im Kern jetzt `tagAbnehmen(taskId, name, …)`;
+  `kiTagAbnehmen()` und `manuellAbnehmen()` sind dünne Hüllen. Sperre
+  (`kiTagLaeuft`) und Fehlerpause (`kiTagFehler`) gelten je Task **und** Tag.
+- Beim Senden (`kiSendenErkannt()`, instagram.com und Business Suite): trägt der
+  Task den Tag im lokalen Stand, geht er ab.
+- Rückfall (`kiGesendetPruefen()` beim Öffnen, `kiTagsAusKorb()` nach „Fällige
+  Verläufe holen“): Bezug ist `bezugManuell` aus `kiMerken()`, der neueste
+  Kommentar der Nachfass-Sitzung, also ein Log-Eintrag oder KI-Entwurf. Eine
+  eigene Nachricht danach nimmt den Tag ab. Ohne solchen Kommentar gibt es
+  keinen Rückfall, nur das Senden selbst.
+- „Verwerfen“ nimmt nur `ki-entwurf` ab, nie `manuell-entscheiden`.
+
 ## 9c. Das Einstellungs-Formular (9.9)
 
 Der Knopf im Panelkopf heißt seit 9.9 **„Einstellungen"**, vorher „ClickUp".

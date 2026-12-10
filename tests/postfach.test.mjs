@@ -6380,6 +6380,75 @@ gruppe('KI-Tag: lokaler Stand ohne Tag, in ClickUp aber dran — wird trotzdem a
   pruefe('Tag am Task weg', !serverTasks[0].tags.includes('ki-entwurf'), JSON.stringify(serverTasks[0].tags));
 }
 
+// 11.7: „manuell-entscheiden" geht ab, sobald Josia geantwortet hat.
+const MAN = 'manuell-entscheiden';
+const manWeg = (aufrufe, id) => aufrufe.some((a) => a.methode === 'DELETE' && a.pfad === '/task/' + id + '/tag/' + MAN);
+const manLog = { s1: [{ text: 'Log 01.12.2026 · gelesen: Verlauf. Honorarfrage, Josia entscheidet.', wer: 'Josias Claude', wann: KI_ZEIT }] };
+
+gruppe('manuell-entscheiden: Senden auf instagram.com nimmt ihn ab (11.7)');
+{
+  const { doc, w, aufrufe, serverTasks } = await kiStart({ tasks: [sammelTask({ tags: [MAN] })], kommentare: manLog });
+  await warte(w, 3500);
+  doc.querySelector('div[role="textbox"]').textContent = 'Ich melde mich dazu morgen.';
+  enter(w, doc);
+  await warte(w, 800);
+  pruefe('DELETE auf den Tag', manWeg(aufrufe, 's1'), JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  pruefe('Tag am Task weg', !serverTasks[0].tags.includes(MAN), JSON.stringify(serverTasks[0].tags));
+  pruefe('Meldung nennt den Tag', /manuell-entscheiden" entfernt/.test(doc.getElementById('igfu-toast')?.textContent || ''),
+    doc.getElementById('igfu-toast')?.textContent);
+}
+
+gruppe('manuell-entscheiden: Senden in der Business Suite nimmt ihn ab (11.7)');
+{
+  const { doc, w, aufrufe, serverTasks } = await starte({
+    pfad: '/latest/inbox/all/?selected_item_id=T1', speicher: MIT_CLICKUP, bsFeld: true,
+    tasks: [bsKiTask({ tags: [MAN] })],
+  });
+  await warte(w, 3000);
+  await bsSenden(w, doc, 'knopf');
+  pruefe('DELETE auf den Tag', manWeg(aufrufe, 'b1'), JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  pruefe('Tag am Task weg', !serverTasks[0].tags.includes(MAN), JSON.stringify(serverTasks[0].tags));
+}
+
+gruppe('manuell-entscheiden: Rückfall — eigene Nachricht nach dem Log-Eintrag im Verlauf (11.7)');
+{
+  const { w, aufrufe, serverTasks } = await kiStart({
+    tasks: [sammelTask({ tags: [MAN] })], kommentare: manLog,
+    igVerlauf: [
+      { id: 'm1', zeit: KI_ZEIT - 500000, fbid: '900000000000111', von: 'zzz.sammel', text: 'Was zahlt ihr?' },
+      { id: 'm2', zeit: KI_ZEIT + 600000, fbid: '900000000000222', von: 'tzampasfood', text: 'Melde mich morgen.' },
+    ],
+  });
+  await warte(w, 6000);
+  pruefe('DELETE auf den Tag', manWeg(aufrufe, 's1'), JSON.stringify(aufrufe.filter((a) => a.methode !== 'GET')));
+  pruefe('Tag am Task weg', !serverTasks[0].tags.includes(MAN), JSON.stringify(serverTasks[0].tags));
+}
+
+gruppe('manuell-entscheiden: bleibt, wenn die eigene Nachricht älter ist als der Log-Eintrag (11.7)');
+{
+  const { w, aufrufe, serverTasks } = await kiStart({
+    tasks: [sammelTask({ tags: [MAN] })], kommentare: manLog,
+    igVerlauf: [
+      { id: 'm2', zeit: KI_ZEIT - 600000, fbid: '900000000000222', von: 'tzampasfood', text: 'Alte Nachricht.' },
+      { id: 'm1', zeit: KI_ZEIT - 500000, fbid: '900000000000111', von: 'zzz.sammel', text: 'Was zahlt ihr?' },
+    ],
+  });
+  await warte(w, 6000);
+  pruefe('Kein DELETE', !manWeg(aufrufe, 's1'), '');
+  pruefe('Tag noch dran', serverTasks[0].tags.includes(MAN), JSON.stringify(serverTasks[0].tags));
+}
+
+gruppe('manuell-entscheiden: „Verwerfen" eines Entwurfs lässt ihn stehen (11.7)');
+{
+  const { doc, w, aufrufe, serverTasks } = await kiStart({ tasks: [sammelTask({ tags: ['ki-entwurf', MAN] })] });
+  await warte(w, 3500);
+  const panel = await vlAuf(w, doc);
+  const weg = panel && [...panel.querySelectorAll('.igfu-ki button')].find((b) => b.textContent === 'Verwerfen');
+  if (weg) { klick(w, weg); await warte(w, 600); }
+  pruefe('ki-entwurf weg', !serverTasks[0].tags.includes('ki-entwurf'), JSON.stringify(serverTasks[0].tags));
+  pruefe('manuell-entscheiden bleibt', serverTasks[0].tags.includes(MAN) && !manWeg(aufrufe, 's1'), JSON.stringify(serverTasks[0].tags));
+}
+
 gruppe('KI-Antwort: Rückfall — eigene Nachricht nach dem Entwurf im Verlauf nimmt den Tag ab (10.7)');
 {
   const { w, aufrufe, store } = await kiStart({

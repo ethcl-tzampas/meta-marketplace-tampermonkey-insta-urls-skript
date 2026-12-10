@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.6
+// @version      11.7
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.6';
+  const VERSION = '11.7';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -8312,48 +8312,65 @@
 
   const kiHatTag = (task) => !!task && (task.tags || []).includes(KI_TAG);
 
+  // Der Tag „manuell-entscheiden" (11.7). Die Nachfass-Sitzung setzt ihn bei
+  // Faellen, in denen sie keinen Entwurf schreibt und Josia selbst entscheidet;
+  // dazu legt sie einen Log-Eintrag als Kommentar ab. Bis 11.6 nahm nur Josia
+  // ihn von Hand ab. Josia am 10.12.2026: Hat er geantwortet, soll er
+  // automatisch weg. Also dieselben Wege wie bei „ki-entwurf": beim Senden
+  // (instagram.com und Business Suite) und als Rueckfall, wenn im Verlauf eine
+  // eigene Nachricht *nach* dem neuesten Log-Eintrag bzw. Entwurf steht.
+  // Nicht beim Verwerfen eines Entwurfs — das ist keine Antwort.
+  const TAG_MANUELL = 'manuell-entscheiden';
+  const hatManuell = (task) => !!task && (task.tags || []).includes(TAG_MANUELL);
+
   // Nach einem Fehler nicht alle drei Sekunden neu versuchen (und melden).
   const kiTagFehler = new Map();   // taskId -> Zeitpunkt des Fehlers
   const KI_TAG_PAUSE = 300000;
 
   // Gibt ein Promise zurueck: true = abgenommen. Mit leise=true keine
   // Meldung je Task (Sammellauf, 10.8 — dort kommt eine Zusammenfassung).
-  function kiTagAbnehmen(taskId, warum, leise) {
-    if (!taskId || kiTagLaeuft.has(taskId)) return Promise.resolve(false);
-    if (Date.now() - (kiTagFehler.get(taskId) || 0) < KI_TAG_PAUSE) return Promise.resolve(false);
-    kiTagLaeuft.add(taskId);
+  const kiTagAbnehmen = (taskId, warum, leise) => tagAbnehmen(taskId, KI_TAG, warum, leise);
+  const manuellAbnehmen = (taskId, warum, leise) => tagAbnehmen(taskId, TAG_MANUELL, warum, leise);
+
+  // Seit 11.7 fuer beide Tags; vorher hiess sie kiTagAbnehmen und kannte nur
+  // „ki-entwurf". Sperre und Fehlerpause gelten je Task *und* Tag.
+  function tagAbnehmen(taskId, name, warum, leise) {
+    const schluessel = taskId + '|' + name;
+    if (!taskId || kiTagLaeuft.has(schluessel)) return Promise.resolve(false);
+    if (Date.now() - (kiTagFehler.get(schluessel) || 0) < KI_TAG_PAUSE) return Promise.resolve(false);
+    kiTagLaeuft.add(schluessel);
     // Seit 11.4 direkt per DELETE und danach nachgelesen. cuTagSetzen() hat
     // Fehler ohne „wiederholbar"/„blockierend" (etwa 400 oder 404) still als
     // „war gar nicht dran" verbucht — dann stand „entfernt" da, obwohl der Tag
     // blieb. Jetzt erscheint jeder Fehler als Meldung, und haengt der Tag nach
     // dem DELETE noch am Task, ebenfalls.
     const pfad = '/task/' + encodeURIComponent(taskId);
-    const hatTag = (t) => ((t && t.tags) || []).some((x) => String((x && x.name) || '').toLowerCase() === KI_TAG);
+    const hatTag = (t) => ((t && t.tags) || []).some((x) => String((x && x.name) || '').toLowerCase() === name);
     // Fehlt der Tag im lokalen Stand (der nur alle zwei Minuten erneuert
     // wird), erst bei ClickUp nachsehen — kein DELETE und keine Meldung, wenn
     // er dort auch nicht haengt.
-    const lokal = alleTasks().some((x) => x.taskId === taskId && kiHatTag(x));
+    const lokal = alleTasks().some((x) => x.taskId === taskId && (x.tags || []).includes(name));
     const vorher = lokal ? Promise.resolve(true) : cuRequest('GET', pfad).then(hatTag);
     return vorher
       .then((dran) => {
         if (!dran) return 'nicht dran';
-        return cuRequest('DELETE', pfad + '/tag/' + encodeURIComponent(KI_TAG)).then(() => cuRequest('GET', pfad));
+        return cuRequest('DELETE', pfad + '/tag/' + encodeURIComponent(name)).then(() => cuRequest('GET', pfad));
       })
       .then((t) => {
         if (t === 'nicht dran') return false;
         if (hatTag(t)) throw new Error('ClickUp hat den Tag nach dem Löschen noch am Task.');
         for (const x of alleTasks()) {
-          if (x.taskId === taskId && Array.isArray(x.tags)) x.tags = x.tags.filter((y) => y !== KI_TAG);
+          if (x.taskId === taskId && Array.isArray(x.tags)) x.tags = x.tags.filter((y) => y !== name);
         }
-        if (!leise) toast('Tag „' + KI_TAG + '" entfernt (' + warum + ').');
+        if (!leise) toast('Tag „' + name + '" entfernt (' + warum + ').');
         return true;
       })
       .catch((e) => {
-        kiTagFehler.set(taskId, Date.now());
-        if (!leise) toast('Tag „' + KI_TAG + '" konnte nicht entfernt werden: ' + e.message);
+        kiTagFehler.set(schluessel, Date.now());
+        if (!leise) toast('Tag „' + name + '" konnte nicht entfernt werden: ' + e.message);
         return false;
       })
-      .finally(() => kiTagLaeuft.delete(taskId));
+      .finally(() => kiTagLaeuft.delete(schluessel));
   }
 
   // Sammellauf (10.8): Josia oeffnet keine Unterhaltungen von Hand. Nach
@@ -8371,14 +8388,22 @@
     }
     let ab = 0;
     for (const t of alleTasks()) {
-      if (t.leiche || !kiHatTag(t) || !letzteEigene.has(t.taskId)) continue;
+      if (t.leiche || !(kiHatTag(t) || hatManuell(t)) || !letzteEigene.has(t.taskId)) continue;
       let kommentare;
       try { kommentare = await koKommentareLaden(t.taskId); } catch { continue; }
       kiMerken(t.taskId, kommentare);
       const neuester = (kiCache[t.taskId].entwuerfe || [])[0];
-      if (!neuester || !(letzteEigene.get(t.taskId) > neuester.wann)) continue;
-      kiErledigen(neuester.id, 'gesendet');
-      if (await kiTagAbnehmen(t.taskId, 'Nachricht gesendet', true)) ab += 1;
+      const eigen = letzteEigene.get(t.taskId);
+      if (kiHatTag(t) && neuester && eigen > neuester.wann) {
+        kiErledigen(neuester.id, 'gesendet');
+        if (await kiTagAbnehmen(t.taskId, 'Nachricht gesendet', true)) ab += 1;
+      }
+      // manuell-entscheiden (11.7): eigene Nachricht nach dem neuesten
+      // Log-Eintrag bzw. Entwurf der Nachfass-Sitzung.
+      const seit = kiCache[t.taskId].bezugManuell;
+      if (hatManuell(t) && seit && eigen > seit) {
+        if (await manuellAbnehmen(t.taskId, 'Nachricht gesendet', true)) ab += 1;
+      }
       await pause(300);
     }
     return ab;
@@ -8402,6 +8427,7 @@
       const offen = kiOffen(t.taskId);
       if (offen) kiErledigen(offen.id, 'gesendet');
       if (kiHatTag(t) || offen) kiTagAbnehmen(t.taskId, 'Nachricht gesendet');
+      if (hatManuell(t)) manuellAbnehmen(t.taskId, 'Nachricht gesendet');
       return;
     }
     const m = IG_OFFEN.exec(location.pathname);
@@ -8418,6 +8444,7 @@
     // Auch wenn der Tag im lokalen Stand (noch) fehlt, aber ein Entwurf offen
     // oder eingefuegt war: Der Stand wird nur alle zwei Minuten erneuert.
     if (kiHatTag(task) || d || eingefuegt) kiTagAbnehmen(task.taskId, 'Nachricht gesendet');
+    if (hatManuell(task)) manuellAbnehmen(task.taskId, 'Nachricht gesendet');
     // Ein eingefuegter Entwurf wurde abgeschickt — so, wie er jetzt im Feld
     // steht, also mit Josias Aenderungen. Das haengt als Antwort am
     // KI-Kommentar, damit die Nachfass-Sitzung aus den Aenderungen lernt (11.0).
@@ -8488,9 +8515,15 @@
   const kiCache = {};   // taskId -> { stand, entwuerfe: [...] }
   const kiLaedt = new Set();
 
+  // Log-Eintraege der Nachfass-Sitzung beginnen mit „Log " (Briefing 8.1).
+  const KI_LOG = /^Log\b/;
   function kiMerken(taskId, kommentare) {
+    const nachfass = (kommentare || [])
+      .filter((k) => KI_LOG.test(String(k.text || '').trim()) || istKiKommentar(k))
+      .map((k) => Number(k.wann) || 0);
     kiCache[taskId] = {
       stand: Date.now(),
+      bezugManuell: nachfass.length ? Math.max(...nachfass) : 0,
       entwuerfe: (kommentare || []).filter(istKiKommentar).map(kiZerlegen).filter(Boolean)
         .sort((a, b) => b.wann - a.wann),
     };
@@ -8556,13 +8589,17 @@
     // ist: dann zaehlt der neueste Entwurf zum Task.
     const c = kiCache[task.taskId];
     const bezug = d || (kiHatTag(task) && c && c.entwuerfe[0]) || null;
-    if (!bezug) return;
+    // manuell-entscheiden (11.7): Bezug ist der neueste Log-Eintrag bzw.
+    // Entwurf. Ohne den gibt es keinen Rueckfall, nur das Senden selbst.
+    const seitManuell = (hatManuell(task) && c && c.bezugManuell) || 0;
+    if (!bezug && !seitManuell) return;
     const selbst = eigenerHandle().toLowerCase();
     const selbstFbid = String(GM_getValue(IG_SELBST_FBID, '') || '');
     const eigene = igNachrichtenLesen()
-      .filter((n) => n.zeit > bezug.wann
-        && ((n.von && selbst && n.von === selbst) || (!n.von && selbstFbid && n.fbid === selbstFbid)));
-    if (!eigene.length) return;
+      .filter((n) => (n.von && selbst && n.von === selbst) || (!n.von && selbstFbid && n.fbid === selbstFbid));
+    const juengste = Math.max(0, ...eigene.map((n) => n.zeit || 0));
+    if (seitManuell && juengste > seitManuell) manuellAbnehmen(task.taskId, 'Nachricht gesendet');
+    if (!bezug || !(juengste > bezug.wann)) return;
     if (d) {
       kiErledigen(d.id, 'gesendet');
       toast('Seit der KI-Antwort hast du geschrieben — sie steht nicht mehr unter Vorlagen.');
