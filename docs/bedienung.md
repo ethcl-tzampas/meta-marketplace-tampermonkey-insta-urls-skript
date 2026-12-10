@@ -648,6 +648,10 @@ einmal am Tag, auch wenn mehrere Tabs offen sind.
    instagram.com-Tabs zeigen die Stopp-Zeile auch, lassen den Lauf aber in
    Ruhe. Was du dort anklickst, hält ihn nicht an. Am sichersten ist trotzdem
    nur ein instagram.com-Tab während des Laufs.
+   Schließt du den arbeitenden Tab, übernimmt seit 11.9 nach etwa einer
+   Minute der nächste offene instagram.com-Tab und macht an derselben Stelle
+   weiter. Ist der Lauf von einem früheren Tag, beendet der Tab ihn, legt ab,
+   was er hat, und der heutige Lauf startet neu.
 3. Am Ende legt es die Datei **von selbst** ab:
    `Downloads\tzampas-nachfass\nachfass-korb-<Datum>-<Uhrzeit>.json`. Ohne
    Speichern-Dialog, ohne Knopf. Danach ist der Korb leer. Auch ein gestoppter

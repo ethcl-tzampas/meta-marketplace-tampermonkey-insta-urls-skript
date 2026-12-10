@@ -5933,7 +5933,9 @@ gruppe('Tab-Lauf: ein anderer Tab mit anderer Unterhaltung bricht den Lauf nicht
 {
   const { w, store } = await starte({
     speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, tab: 'tab-anderer', i: 3, start: Date.now(), ohne: 0,
-      gesammelt: 3, leer: 0, ziele: [1, 2, 3, 4].map((n) => ({ tid: '90000000000330' + n, taskId: 's1' })) } },
+      gesammelt: 3, leer: 0, ziele: [1, 2, 3, 4].map((n) => ({ tid: '90000000000330' + n, taskId: 's1' })) },
+      // Der andere Tab lebt noch (11.9).
+      'nachfass:lauf:puls:v1': { tab: 'tab-anderer', wann: Date.now() } },
     ig: [SAMMEL_ZEILE],
     igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
     igVerlauf: sammelVerlauf,
@@ -5946,6 +5948,47 @@ gruppe('Tab-Lauf: ein anderer Tab mit anderer Unterhaltung bricht den Lauf nicht
   pruefe('Lauf läuft weiter, unverändert', l && l.aktiv === true && l.i === 3, JSON.stringify(l));
   pruefe('Keine Ablage aus diesem Tab', !(w.__downloads || []).length, '');
   pruefe('Die Stopp-Anzeige steht trotzdem da', !!w.document.querySelector('.igfu-lauf:not([hidden])'), '');
+}
+
+// 11.9: Ist der arbeitende Tab weg, übernimmt ein anderer.
+gruppe('Tab-Lauf: verwaister Lauf von heute wird übernommen (11.9)');
+{
+  const { w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, tab: 'tab-weg', i: 1, start: Date.now(), ohne: 0,
+      gesammelt: 1, leer: 0, ziele: [1, 2, 3].map((n) => ({ tid: '90000000000330' + n, taskId: 's1' })) },
+      'nachfass:lauf:puls:v1': { tab: 'tab-weg', wann: Date.now() - 120000 } },
+    ig: [SAMMEL_ZEILE],
+    igOffen: { tid: SAMMEL_TID, handle: 'zzz.sammel', titel: 'Sammel' },
+    igVerlauf: sammelVerlauf,
+    tasks: [sammelTask()],
+    tabKennung: 'tab-dieser',
+    download: 'ok',
+  });
+  await warte(w, 4000);
+  const l = laufVon(store);
+  pruefe('Dieser Tab hat übernommen', l && l.tab === 'tab-dieser', JSON.stringify(l && l.tab));
+  pruefe('Lauf läuft weiter, nicht abgebrochen', l && l.aktiv === true && l.i === 1, JSON.stringify(l && { aktiv: l.aktiv, i: l.i }));
+  const p = store.get('nachfass:lauf:puls:v1');
+  pruefe('Lebenszeichen kommt jetzt von hier', p && p.tab === 'tab-dieser' && Date.now() - p.wann < 10000, JSON.stringify(p));
+  pruefe('Keine Ablage', !(w.__downloads || []).length, '');
+}
+
+gruppe('Tab-Lauf: verwaister Tageslauf von gestern wird beendet und abgelegt (11.9)');
+{
+  const gestern = Date.now() - 26 * 3600 * 1000;
+  const { w, store } = await starte({
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, tab: 'tab-weg', i: 2, start: gestern, ohne: 0,
+      gesammelt: 2, leer: 0, ziele: [1, 2, 3, 4, 5].map((n) => ({ tid: '90000000000330' + n, taskId: 's1' })) },
+      'nachfass:korb:v1': { unterhaltungen: { [SAMMEL_TID]: { tid: SAMMEL_TID, erfasst: gestern, nachrichten: { a: { zeit: 1, von: 'ich', art: 'text', text: 'x' } } } } } },
+    ig: [SAMMEL_ZEILE],
+    tasks: [sammelTask()],
+    tabKennung: 'tab-dieser',
+    download: 'ok',
+  });
+  await warte(w, 6000);
+  const l = laufVon(store);
+  pruefe('Lauf beendet', l && l.aktiv === false, JSON.stringify(l && { aktiv: l.aktiv, tab: l.tab }));
+  pruefe('Genau eine Datei abgelegt', (w.__downloads || []).length === 1, JSON.stringify((w.__downloads || []).map((d) => d.name)));
 }
 
 gruppe('Tab-Lauf: der startende Tab arbeitet weiter (11.5)');
@@ -6225,7 +6268,9 @@ gruppe('KI-Antwort: ein Lauf in einem anderen Tab sperrt das Einfügen hier nich
 {
   const { doc, w, store } = await kiStart({
     igVerlauf: KI_VERLAUF_ALT,
-    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, tab: 'tab-anderer', ziele: [{ tid: '900000000009999', taskId: 'x9' }], i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0 } },
+    speicher: { ...MIT_CLICKUP, 'nachfass:lauf:v1': { aktiv: true, auto: true, tab: 'tab-anderer', ziele: [{ tid: '900000000009999', taskId: 'x9' }], i: 0, start: Date.now(), ohne: 0, gesammelt: 0, leer: 0 },
+      // Der andere Tab lebt (seit 11.9 noetig, sonst uebernimmt dieser Tab den Lauf).
+      'nachfass:lauf:puls:v1': { tab: 'tab-anderer', wann: Date.now() } },
   });
   await warte(w, 6000);
   pruefe('Genau der Entwurfstext steht im Feld', kiFeld(doc) === KI_TEXT, JSON.stringify(kiFeld(doc)));

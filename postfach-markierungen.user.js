@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Postfach: eigene Markierungen
 // @namespace    local.inbox-followups
-// @version      11.8
+// @version      11.9
 // @description  Eigene Follow-up-Markierungen in den Instagram-Nachrichten, dazu die Anbindung an ClickUp und das Erfassen von Creatorn im Creator Marketing Hub.
 // @match        https://business.facebook.com/*
 // @match        https://www.instagram.com/*
@@ -510,7 +510,7 @@
   // Muss mit @version im Kopf uebereinstimmen; ein Test prueft das. Sie steht
   // im Panel, weil „habe ich eigentlich die neue Fassung?" sonst jedes Mal
   // Ratearbeit ist — und zweimal schon in die falsche Richtung gefuehrt hat.
-  const VERSION = '11.8';
+  const VERSION = '11.9';
   const INBOX_PATH = /^\/latest\/inbox(\/|$)/;
   // Seit Oktober 2026 wird auf instagram.com gearbeitet. Meta hat die
   // Partner-Nachrichten in den Creator Marketing Hub ausgelagert, und der kennt
@@ -4736,6 +4736,21 @@
   // Gehoert der Lauf diesem Tab? Alte Zustaende ohne Kennung: ja.
   const laufHier = (l) => !!l && (!l.tab || l.tab === tabKennung);
 
+  // Lebenszeichen des arbeitenden Tabs (11.9). Bis 11.8 blieb ein Lauf fuer
+  // immer stehen, wenn sein Tab geschlossen wurde: kein anderer Tab fuehlte
+  // sich zustaendig, der Lauf galt weiter als aktiv, es wurde nie abgelegt
+  // und kein neuer Tageslauf gestartet. Jetzt uebernimmt ein anderer
+  // Instagram-Tab, wenn das Lebenszeichen eine Minute fehlt.
+  const LAUF_PULS = 'nachfass:lauf:puls:v1';
+  const LAUF_VERWAIST_MS = 60000;
+  let laufUebernommen = false;
+  function laufPulsSetzen() { GM_setValue(LAUF_PULS, { tab: tabKennung, wann: Date.now() }); }
+  function laufVerwaist(l) {
+    if (!l || !l.aktiv || laufHier(l)) return false;
+    const p = GM_getValue(LAUF_PULS, null);
+    return !p || p.tab === tabKennung || Date.now() - Number(p.wann || 0) > LAUF_VERWAIST_MS;
+  }
+
   // Ziele: jede Instagram-Kennung am Task. Partner-Unterhaltungen lassen sich
   // auch unter der normalen Adressform oeffnen (Abschnitt 3b).
   function laufZiele(tasks) {
@@ -4761,6 +4776,7 @@
   function laufStarten(ziele, ohne, auto) {
     if (!ziele.length) return false;
     laufSpeichern({ aktiv: true, auto: !!auto, tab: tabKennung, ziele, i: 0, start: Date.now(), ohne: ohne.length, gesammelt: 0, leer: 0 });
+    laufPulsSetzen();
     laufGeheZu(ziele[0].tid);
     return true;
   }
@@ -4783,12 +4799,37 @@
     // Seite da, der Zeiger aber schon auf der neuen. Ohne diese Zeile hielt
     // der Lauf das fuer „woanders hingeklickt" und brach ab (im Pruefstand
     // aufgefallen, 10.3).
-    if (!l || !l.aktiv || !isIG() || laufUnterwegs || laufWeiter) return;
-    // Nur der Tab, der den Lauf gestartet hat, arbeitet ihn ab (11.1).
-    // Andere Tabs zeigen bloss die Anzeige mit Stopp.
-    if (!laufHier(l)) return;
+    if (!l || !l.aktiv || !isIG()) return;
+    // Nur der Tab, der den Lauf gestartet hat, arbeitet ihn ab (11.5).
+    // Andere Tabs zeigen bloss die Anzeige mit Stopp — es sei denn, der
+    // arbeitende Tab ist weg (11.9). Dann traegt sich dieser Tab ein und
+    // arbeitet ab dem naechsten Takt weiter, falls er dann noch eingetragen
+    // ist (zwei Tabs koennen gleichzeitig zugreifen; der spaetere gewinnt).
+    if (!laufHier(l)) {
+      if (!laufVerwaist(l)) return;
+      laufPulsSetzen();
+      l.tab = tabKennung;
+      laufSpeichern(l);
+      laufUebernommen = true;
+      return;
+    }
+    laufPulsSetzen();
+    if (laufUnterwegs || laufWeiter) return;
     const ziel = l.ziele[l.i];
     if (!ziel) { laufAbbrechen('Nachfass-Lauf beendet.'); return; }
+    if (laufUebernommen) {
+      laufUebernommen = false;
+      // Ein Tageslauf von einem frueheren Tag wird nicht fortgesetzt, sondern
+      // beendet und abgelegt; danach startet der heutige mit frischen Zielen.
+      if (l.auto && isoVonMs(Number(l.start || 0)) !== isoVonMs(Date.now())) {
+        laufAbbrechen('Verwaister Nachfass-Lauf vom ' + isoVonMs(Number(l.start || 0))
+          + ' beendet (' + l.i + ' von ' + l.ziele.length + '). Was er gesammelt hat, wird abgelegt.');
+        return;
+      }
+      toast('Nachfass-Lauf in diesem Tab übernommen (' + (l.i + 1) + ' von ' + l.ziele.length + ').');
+      const offen = IG_OFFEN.exec(location.pathname);
+      if (!offen || offen[2] !== ziel.tid) { laufGeheZu(ziel.tid); return; }
+    }
     const m = IG_OFFEN.exec(location.pathname);
     // Ohne Kennung in der Adresse hat Instagram die Unterhaltung nicht
     // geoeffnet (veraltete Kennung, Weiterleitung ins Postfach). Das ist ein

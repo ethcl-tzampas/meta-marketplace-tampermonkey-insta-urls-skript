@@ -2530,6 +2530,21 @@ ab, während der erste Tab ebenfalls ablegte.
   Sonst gibt sie `'gesperrt'` zurück und legt nichts ab, der Korb bleibt. Im
   selben Tab verhindert `ablageLaeuft` eine zweite Ablage. Die eigentliche
   Ablage steht in `korbAblegenJetzt(art)`.
+- **Fehler in 11.5 bis 11.8, behoben in 11.9:** Wurde der startende Tab
+  geschlossen (oder Chrome neu gestartet), arbeitete kein Tab den Lauf weiter.
+  Er blieb aktiv stehen („2 von 215“), legte nie ab und blockierte
+  `autoTakt()`, das bei aktivem Lauf nichts startet. Vom 04.12. bis 10.12.2026
+  entstand so keine einzige Datei.
+- Seit 11.9 schreibt der arbeitende Tab in jedem Takt (1 s)
+  `nachfass:lauf:puls:v1` = `{ tab, wann }`. Fehlt das Lebenszeichen länger
+  als `LAUF_VERWAIST_MS` = 60 s (oder gibt es keins, wie bei Läufen aus 11.5
+  bis 11.8), trägt sich ein anderer Instagram-Tab in `tab` ein und arbeitet ab
+  dem nächsten Takt weiter, wenn er dann noch eingetragen ist. Zuerst geht er
+  zur aktuellen Unterhaltung. Ein Tageslauf (`auto`) von einem früheren Tag
+  wird stattdessen mit `laufAbbrechen()` beendet und abgelegt. Danach startet
+  `autoTakt()` den heutigen.
+- Grenze: „Tab duplizieren“ in Chrome kopiert den `sessionStorage`, dann
+  tragen zwei Tabs dieselbe Kennung.
 - Nicht geklärt: Eine der beiden Dateien hatte statt des Unterordners einen
   Unterstrich im Namen. Die Tagessitzung sucht ohnehin beide Formen.
 
